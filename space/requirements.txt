@@ -1,0 +1,8 @@
+# llama-cpp-python ships prebuilt CPU wheels here; building from source on a
+# 2 vCPU container takes far longer than the platform's build timeout.
+--extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+--extra-index-url https://mirrors.cloud.tencent.com/pypi/simple
+
+gradio==6.29.1
+llama-cpp-python>=0.3.2
+modelscope>=1.20.0
