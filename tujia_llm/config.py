@@ -11,9 +11,12 @@ BASE_4BIT = "mlx-community/Qwen3-8B-4bit"
 
 # Prompt templates must match training exactly.
 TPL_LOOKUP = "「{zh}」用土家语怎么说？"
+TPL_LOOKUP_VAR = "「{zh}」用土家语怎么说？（{v}话）"
 TPL_ZH2TJ = "把这句话翻译成土家语：{text}"
 TPL_TJ2ZH = "把这句话翻译成汉语：{text}"
 TPL_TJ2EN = "把这句话翻译成英语：{text}"
+
+VARIETIES = ["龙山", "保靖", "泸溪", "永顺", "来凤"]
 
 
 @dataclass
