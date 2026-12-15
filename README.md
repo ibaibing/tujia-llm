@@ -41,8 +41,8 @@ LoRA weights and evaluation for Tujia language generation. Current release: **v0
 | 16 GB | `--precision 4bit` | ~4.5 GB | Runs, but output degrades visibly (repetition, tone errors) |
 
 ```bash
-pip install tujia-llm                          # after the PyPI release
-pip install dist/tujia_llm-0.6.0-py3-none-any.whl   # offline / local wheel
+pip install tujia-llm                                # 0.6.0 from PyPI
+pip install dist/tujia_llm-0.6.0-py3-none-any.whl    # offline / local wheel
 ```
 
 The wheel contains code only. Weights (74 MB) and the base model are downloaded on first run.
