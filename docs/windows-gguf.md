@@ -19,29 +19,30 @@ tags:
 The MLX build only runs on Apple Silicon. This GGUF build runs on Windows, Linux, and
 Intel Macs through llama.cpp or Ollama.
 
-**Weights:** this repository hosts the five llama.cpp shards (~1 GB each). ModelScope also
-carries the single 4.7 GB file:
-[ModelScope · TujiaNLP/tujia-llm-8b-v0.2-gguf](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.2-gguf).
+**Weights:** this repository hosts the five llama.cpp shards of `tujia-llm-8b-v0.6`
+(~1 GB each). ModelScope also carries the single 4.7 GB file:
+[ModelScope · TujiaNLP/tujia-llm-8b-v0.6-gguf](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.6-gguf).
+The v0.2 GGUF build stays available at `TujiaNLP/tujia-llm-8b-v0.2-gguf`.
 
 ## Files
 
 | File | Size | Notes |
 |---|---|---|
-| `tujia-llm-8b-v0.2-Q4_K_M-00001-of-00005.gguf` … `-00005-of-00005.gguf` | 5 × ~1 GB | llama.cpp split shards; keep all five in one directory |
-| `tujia-llm-8b-v0.2-Q4_K_M.gguf` | 4.7 GB | Single file (ModelScope only) |
-| `tujia-llm-8b-v0.2-f16.gguf` | 15 GB | Reference precision, needs ~20 GB RAM |
+| `tujia-llm-8b-v0.6-Q4_K_M-00001-of-00005.gguf` … `-00005-of-00005.gguf` | 4 × 1.1 GB + 1 × 444 MB | llama.cpp split shards; keep all five in one directory |
+| `tujia-llm-8b-v0.6-Q4_K_M.gguf` | 4.7 GB | Single file (ModelScope only) |
+| `tujia-llm-8b-v0.6-f16.gguf` | 15 GB | Reference precision, needs ~20 GB RAM |
 
 For llama.cpp, point `-m` at the **first** shard; the remaining four are opened automatically:
 
 ```powershell
-llama-completion.exe -m tujia-llm-8b-v0.2-Q4_K_M-00001-of-00005.gguf -p "<prompt>" -n 64 -no-cnv
+llama-completion.exe -m tujia-llm-8b-v0.6-Q4_K_M-00001-of-00005.gguf -p "<prompt>" -n 64 -no-cnv
 ```
 
 Ollama does not always follow split shards. Either download the single 4.7 GB file from
 ModelScope, or merge locally:
 
 ```powershell
-llama-gguf-split --merge tujia-llm-8b-v0.2-Q4_K_M-00001-of-00005.gguf tujia-llm-8b-v0.2-Q4_K_M.gguf
+llama-gguf-split --merge tujia-llm-8b-v0.6-Q4_K_M-00001-of-00005.gguf tujia-llm-8b-v0.6-Q4_K_M.gguf
 ```
 
 Requires 16 GB RAM or more for Q4 (32 GB is comfortable).
@@ -59,7 +60,7 @@ ollama run tujia "「酒」用土家语怎么说？"
 
 ```powershell
 # Download a Windows build from https://github.com/ggml-org/llama.cpp/releases
-llama-completion.exe -m tujia-llm-8b-v0.2-Q4_K_M.gguf -p "<prompt>" -n 64 --temp 0 -no-cnv
+llama-completion.exe -m tujia-llm-8b-v0.6-Q4_K_M.gguf -p "<prompt>" -n 64 --temp 0 -no-cnv
 ```
 
 ## Prompt format
@@ -89,22 +90,40 @@ newline):
 
 Without the closed think block, Ollama displays a thinking section and output quality drops.
 
+## Build
+
+The v0.6 GGUF was produced from the MLX adapter:
+
+```bash
+# 1. fuse the LoRA adapter into the base weights
+python -m mlx_lm fuse --model Qwen3-8B-bf16 \
+  --adapter-path adapters/tujia-lora-ipa-qwen3-8b-v06-release --save-path /tmp/fused-v06
+
+# 2. convert to f16 GGUF, then quantize
+python convert_hf_to_gguf.py /tmp/fused-v06 --outtype f16 \
+  --outfile tujia-llm-8b-v0.6-f16.gguf
+llama-quantize tujia-llm-8b-v0.6-f16.gguf tujia-llm-8b-v0.6-Q4_K_M.gguf Q4_K_M
+llama-gguf-split --split --split-max-size 1150M \
+  tujia-llm-8b-v0.6-Q4_K_M.gguf tujia-llm-8b-v0.6-Q4_K_M
+```
+
 ## Verified behaviour
+
+Measured with llama.cpp build 10280 on an M2 Ultra (`-no-cnv --temp 0`):
 
 | Test | Result |
 |---|---|
-| `「酒」用土家语怎么说？` | `zɤ³⁵；zɤ³⁵` (identical to the bf16 MLX build) |
-| `把这句话翻译成土家语：大家都过好日子。` | `xu³⁵ ni⁵⁵ niɛ⁵⁵ kʰa⁵⁵ ɕi⁵⁵ tsʰa³⁵` |
-| `「谢谢」用土家语怎么说？` | `aŋ²¹tsai⁵⁵；aŋ²¹tsai³⁵` |
-| Speed, Apple M2 Ultra, Metal | 12.8 tok/s (prompt 159 tok/s) |
-| Speed, Apple M2 Ultra, CPU only (`-ngl 0`) | 27.4 tok/s (prompt 57.6 tok/s) |
-| Windows 11, 32 GB RAM, no GPU, Ollama | **Passed** (2026-11-11, CPU-only) |
+| `「酒」用土家语怎么说？` | `ze³⁵；ze³⁵` (identical to the bf16 MLX adapter) |
+| `「谢谢」用土家语怎么说？` | `aŋ³⁵tsai⁵⁵；aŋ³⁵tsai⁵⁵` |
+| `把这句话翻译成土家语：大家都过好日子。` | `xu³⁵ ni⁵³ niɛ⁵³ kʰa⁵³ ɕi²¹ xu²¹` (bf16: `xu³⁵ ni⁵⁵ niɛ⁵⁵ kʰa⁵⁵ ɕi²¹ niɛ²¹ kʰa⁵⁵`) |
+| Speed, Metal | 87 tok/s generation, 242 tok/s prompt |
+| Windows 11, 32 GB RAM, no GPU, Ollama | Passed on the v0.2 build (2026-11-11); v0.6 uses the same builder, template and Modelfile |
 
 Windows CPU speed is typically 4–8 tok/s for an 8B Q4 model; a recent GPU or Ollama with
 CUDA/Vulkan is faster.
 
 ## Quality
 
-Q4_K_M keeps the same output as bf16 in the samples above, but quantization can increase
-repetition on long sentences. Treat it as a preview build: the research-preview caveats in
-the model card apply.
+Quantization keeps word lookup intact but not the whole sentence: on the sample above Q4_K_M
+returns the same lexical item and a different tail, with tone values drifting from 55 to 53.
+Treat it as a preview build; the research-preview caveats in the model card apply.

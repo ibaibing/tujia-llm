@@ -21,8 +21,8 @@ import gradio as gr
 from ipa_kb import IPA_CSS, IPA_HTML, IPA_JS
 from demo_nav import NAV_CSS, nav_html
 
-REPO = os.environ.get("TUJIA_LLM_REPO", "TujiaNLP/tujia-llm-8b-v0.2-gguf")
-GGUF = os.environ.get("TUJIA_LLM_FILE", "tujia-llm-8b-v0.2-Q4_K_M.gguf")
+REPO = os.environ.get("TUJIA_LLM_REPO", "TujiaNLP/tujia-llm-8b-v0.6-gguf")
+GGUF = os.environ.get("TUJIA_LLM_FILE", "tujia-llm-8b-v0.6-Q4_K_M.gguf")
 N_CTX = int(os.environ.get("TUJIA_LLM_CTX", "1024"))
 N_THREADS = int(os.environ.get("TUJIA_LLM_THREADS", "2"))
 MAX_TOKENS = int(os.environ.get("TUJIA_LLM_MAX_TOKENS", "160"))
@@ -171,8 +171,8 @@ CSS = """
 INTRO = """
 # 土家语大模型 · CPU 演示
 
-土家语使用人口不足十万，公开可用的语言模型长期为零。这里是 **tujia-llm-8b-v0.2**
-（基于 Qwen3-8B 继续训练）的量化版本，在免费 CPU 容器里跑：5 GB 权重、2 核、
+土家语使用人口不足十万，公开可用的语言模型长期为零。这里是 **tujia-llm-8b-v0.6**
+（基于 Qwen3-8B 继续训练）的量化版本，在免费 CPU 容器里跑：4.7 GB 权重、2 核、
 约 **1 token/s**。
 
 - 问题短一些、答案就不会等太久（默认最多 160 token）
@@ -208,7 +208,7 @@ with gr.Blocks(title="土家语大模型 · CPU 演示",
     with gr.Accordion("示例与说明", open=False):
         gr.Examples(EXAMPLES, inputs=prompt)
         gr.Markdown(
-            "<div class='note'>模型：<code>TujiaNLP/tujia-llm-8b-v0.2-gguf</code>，"
+            "<div class='note'>模型：<code>TujiaNLP/tujia-llm-8b-v0.6-gguf</code>，"
             "Q4_K_M 量化，上下文 1024。纯 CPU 推理，结果仅供演示，未经人工校对。</div>"
         )
 

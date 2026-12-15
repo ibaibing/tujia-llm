@@ -3,9 +3,9 @@
 LoRA weights and evaluation for Tujia language generation. Current release: **v0.6** (research preview); first public release was v0.2. v0.1 was internal only.
 
 > **Status: research preview.** Suitable for draft lookup and short-sentence translation, not for
-> authoritative output. **v0.6** is the recommended adapter: 9.0% exact word-lookup and 0.527 edit
-> similarity on the frozen lexicon-500 set, sentence similarity 0.45. The GGUF build and the CPU demo
-> still ship **v0.2** (5.8% exact) because a v0.6 GGUF has not been built yet.
+> authoritative output. **v0.6** is the recommended build: 9.0% exact word-lookup and 0.527 edit
+> similarity on the frozen lexicon-500 set, sentence similarity 0.45. It ships as an MLX adapter
+> (Apple Silicon) and as a GGUF build (Windows / Linux / Intel Macs); the CPU demo runs the GGUF.
 > See [evaluation](docs/eval-v0.2.md) for details.
 
 ## Model
@@ -25,6 +25,8 @@ LoRA weights and evaluation for Tujia language generation. Current release: **v0
 |---|---|
 | ModelScope (MLX, v0.6) | [TujiaNLP/tujia-llm-8b-v0.6](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.6) |
 | Hugging Face (MLX, v0.6) | [TujiaNLP/tujia-llm-8b-v0.6](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.6) |
+| Hugging Face (GGUF, v0.6) | [TujiaNLP/tujia-llm-8b-v0.6-gguf](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.6-gguf) |
+| ModelScope (GGUF, v0.6) | [TujiaNLP/tujia-llm-8b-v0.6-gguf](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.6-gguf) |
 | ModelScope (MLX, v0.2) | [TujiaNLP/tujia-llm-8b-v0.2](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.2) |
 | ModelScope (GGUF, v0.2) | [TujiaNLP/tujia-llm-8b-v0.2-gguf](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.2-gguf) |
 | Hugging Face (v0.2) | [MLX adapter](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.2) · [GGUF shards](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.2-gguf) |
@@ -96,13 +98,15 @@ For development, `python scripts/infer.py` offers the same prompts without insta
 ## Windows / CPU (GGUF)
 
 The MLX build is Apple Silicon only. For Windows, Linux, and Intel Macs use the GGUF build
-with llama.cpp or Ollama — see [docs/windows-gguf.md](docs/windows-gguf.md). The GGUF build is
-still **v0.2**; no v0.6 GGUF has been produced.
+with llama.cpp or Ollama — see [docs/windows-gguf.md](docs/windows-gguf.md).
 
 | File | Size | Memory |
 |---|---|---|
-| `gguf/tujia-llm-8b-v0.2-Q4_K_M.gguf` | 4.7 GB | 16 GB+ |
-| `gguf/tujia-llm-8b-v0.2-f16.gguf` | 15 GB | 20 GB+ |
+| `gguf/tujia-llm-8b-v0.6-Q4_K_M.gguf` | 4.7 GB | 16 GB+ |
+| `gguf/tujia-llm-8b-v0.6-f16.gguf` | 15 GB | 20 GB+ |
+
+Q4_K_M keeps word lookup identical to the bf16 adapter but long sentences drift (tone values
+55 → 53, different tail). The v0.2 GGUF build remains downloadable.
 
 ```powershell
 ollama create tujia -f gguf/Modelfile

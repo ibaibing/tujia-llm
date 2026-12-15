@@ -7,11 +7,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 ORG="${ORG:-TujiaNLP}"
-REPO="${REPO:-tujia-llm-8b-v0.2}"
-GGUF_REPO="${GGUF_REPO:-tujia-llm-8b-v0.2-gguf}"
-WEIGHTS="${WEIGHTS:-$HOME/workspace/github/your-repos/tujia-llm-lab/adapters/tujia-lora-ipa-qwen3-8b-v02/adapters.safetensors}"
+REPO="${REPO:-tujia-llm-8b-v0.6}"
+VERSION="${VERSION:-v0.6}"
+GGUF_REPO="${GGUF_REPO:-tujia-llm-8b-v0.6-gguf}"
+WEIGHTS="${WEIGHTS:-$HOME/workspace/github/your-repos/tujia-llm-lab/adapters/tujia-lora-ipa-qwen3-8b-v06-release/adapters.safetensors}"
 SHARDS_DIR="${SHARDS_DIR:-/tmp/gguf-lfs}"          # llama-gguf-split output
-SINGLE_GGUF="${SINGLE_GGUF:-$ROOT/gguf/tujia-llm-8b-v0.2-Q4_K_M.gguf}"
+SINGLE_GGUF="${SINGLE_GGUF:-$ROOT/gguf/tujia-llm-8b-v0.6-Q4_K_M.gguf}"
 
 STAGE="$(mktemp -d)"
 GGUF_HF="$(mktemp -d)"
@@ -49,16 +50,16 @@ ls -lh "$GGUF_MS"
 
 echo "==> Hugging Face (adapter)"
 huggingface-cli repo create "$ORG/$REPO" --type model -y 2>/dev/null || true
-huggingface-cli upload "$ORG/$REPO" "$STAGE" . --commit-message "release v0.2"
+huggingface-cli upload "$ORG/$REPO" "$STAGE" . --commit-message "release $VERSION"
 
 echo "==> Hugging Face (GGUF shards)"
 huggingface-cli repo create "$ORG/$GGUF_REPO" --type model -y 2>/dev/null || true
-huggingface-cli upload "$ORG/$GGUF_REPO" "$GGUF_HF" . --commit-message "release v0.2 gguf shards"
+huggingface-cli upload "$ORG/$GGUF_REPO" "$GGUF_HF" . --commit-message "release $VERSION gguf shards"
 
 echo "==> ModelScope"
-modelscope upload "$ORG/$REPO" "$STAGE" --commit-message "release v0.2" 2>/dev/null || \
+modelscope upload "$ORG/$REPO" "$STAGE" --commit-message "release $VERSION" 2>/dev/null || \
   echo "Create the ModelScope repository first: https://modelscope.cn/models/$ORG/$REPO"
-modelscope upload "$ORG/$GGUF_REPO" "$GGUF_MS" --commit-message "release v0.2 gguf" 2>/dev/null || \
+modelscope upload "$ORG/$GGUF_REPO" "$GGUF_MS" --commit-message "release $VERSION gguf" 2>/dev/null || \
   echo "Create the ModelScope repository first: https://modelscope.cn/models/$ORG/$GGUF_REPO"
 
 echo "==> GitHub Release"
