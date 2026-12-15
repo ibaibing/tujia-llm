@@ -1,9 +1,11 @@
 # tujia-llm
 
-LoRA weights and evaluation for Tujia language generation. First public release: **v0.2** (research preview). v0.1 was internal only.
+LoRA weights and evaluation for Tujia language generation. Current release: **v0.6** (research preview); first public release was v0.2. v0.1 was internal only.
 
 > **Status: research preview.** Suitable for draft lookup and short-sentence translation, not for
-> authoritative output. Exact word-lookup accuracy is 5.8%; sentence similarity is 0.45.
+> authoritative output. **v0.6** is the recommended adapter: 9.0% exact word-lookup and 0.527 edit
+> similarity on the frozen lexicon-500 set, sentence similarity 0.45. The GGUF build and the CPU demo
+> still ship **v0.2** (5.8% exact) because a v0.6 GGUF has not been built yet.
 > See [evaluation](docs/eval-v0.2.md) for details.
 
 ## Model
@@ -13,7 +15,7 @@ LoRA weights and evaluation for Tujia language generation. First public release:
 | Base model | `Qwen/Qwen3-8B` (base, not instruct); MLX conversion `mlx-community/Qwen3-8B-bf16` |
 | Method | LoRA, rank 16, 16 layers, scale 32, dropout 0.05 |
 | Weight size | 74 MB (`adapters.safetensors`) |
-| Training steps | 35,000 + 12,000 continued |
+| Training steps | v0.2: 35,000 + 12,000 continued; v0.6: v0.4 + 10,000 continued |
 | Target variety | Northern Tujia, Longshan standard |
 | License | Research use only; see [NOTICE](NOTICE) |
 
@@ -21,10 +23,12 @@ LoRA weights and evaluation for Tujia language generation. First public release:
 
 | Channel | Location |
 |---|---|
-| ModelScope (MLX) | [TujiaNLP/tujia-llm-8b-v0.2](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.2) |
-| ModelScope (GGUF) | [TujiaNLP/tujia-llm-8b-v0.2-gguf](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.2-gguf) |
-| Hugging Face | [MLX adapter](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.2) · [GGUF shards](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.2-gguf) |
-| GitHub Releases | `github.com/ibaibing/tujia-llm/releases` → `tujia-llm-8b-v0.2.tar.gz` |
+| ModelScope (MLX, v0.6) | [TujiaNLP/tujia-llm-8b-v0.6](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.6) |
+| Hugging Face (MLX, v0.6) | [TujiaNLP/tujia-llm-8b-v0.6](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.6) |
+| ModelScope (MLX, v0.2) | [TujiaNLP/tujia-llm-8b-v0.2](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.2) |
+| ModelScope (GGUF, v0.2) | [TujiaNLP/tujia-llm-8b-v0.2-gguf](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.2-gguf) |
+| Hugging Face (v0.2) | [MLX adapter](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.2) · [GGUF shards](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.2-gguf) |
+| GitHub Releases | `github.com/ibaibing/tujia-llm/releases` → `tujia-llm-8b-v0.6.tar.gz`, `tujia-llm-8b-v0.2.tar.gz` |
 | PyPI | `pip install tujia-llm` (Apple Silicon) |
 
 ## Install
@@ -38,7 +42,7 @@ LoRA weights and evaluation for Tujia language generation. First public release:
 
 ```bash
 pip install tujia-llm                          # after the PyPI release
-pip install dist/tujia_llm-0.2.0-py3-none-any.whl   # offline / local wheel
+pip install dist/tujia_llm-0.6.0-py3-none-any.whl   # offline / local wheel
 ```
 
 The wheel contains code only. Weights (74 MB) and the base model are downloaded on first run.
@@ -61,12 +65,39 @@ Options: `--adapter` (local directory or HF repo id), `--precision auto|bf16|4bi
 tujia-llm lookup 酒 --adapter /path/to/adapter-dir --json
 ```
 
+### Dictionary-backed lookup (`--lexicon`)
+
+The adapter has no refusal mechanism, so words outside its vocabulary come back as invented
+syllables. Point the CLI at a merged-lexicon JSONL (records with `g`, `w_orth`, `syl`,
+`pos`, `variety`) to answer lookups from the dictionary instead — no model load, no sampling:
+
+```bash
+tujia-llm lookup 酒 --lexicon ~/dict/lexicon.merged.jsonl
+tujia-llm lookup 巧克力 --lexicon ~/dict/lexicon.merged.jsonl   # 词典未收录 → 拒绝生成
+tujia-llm lookup 巧克力 --lexicon ~/dict/lexicon.merged.jsonl --allow-generate
+```
+
+Or set `TUJIA_LEXICON` once. With a lexicon loaded:
+
+- an exact dictionary hit returns `"source": "lexicon"` with ranked entries (canonical and
+  multi-source forms first); the summary line shows the top three, `entries` carries up to eight;
+- a miss is refused (`"source": "refusal"`); close entries are returned as `suggestions`;
+- after a Tujia translation, `"verify"` reports syllables that cannot be segmented from the
+  dictionary's syllable inventory (`"unknown_ratio"`), which is a coarse screen, not a
+  correctness check.
+
+On the frozen gold sets the dictionary alone answers 48.0% top-1 / 63.8% within eight
+candidates (lexicon 500) and 42.4% top-1 / 54.8% (single-entry 250), against 8.8% and 2.0%
+first-candidate exact for the v0.4 adapter. Query normalisation handles `砍/割`-style
+multi-sense glosses, `词性` prefixes, and parenthetical variants such as `擦黑（黄昏）`.
+
 For development, `python scripts/infer.py` offers the same prompts without installation.
 
 ## Windows / CPU (GGUF)
 
 The MLX build is Apple Silicon only. For Windows, Linux, and Intel Macs use the GGUF build
-with llama.cpp or Ollama — see [docs/windows-gguf.md](docs/windows-gguf.md).
+with llama.cpp or Ollama — see [docs/windows-gguf.md](docs/windows-gguf.md). The GGUF build is
+still **v0.2**; no v0.6 GGUF has been produced.
 
 | File | Size | Memory |
 |---|---|---|
@@ -90,20 +121,46 @@ ollama run tujia "「酒」用土家语怎么说？"
 
 - Authoritative translation, publication-grade text, legal or medical use
 - Folk songs, ritual language, and other low-resource registers
-- Southern Tujia (Luxi) and non-Longshan varieties such as Baojing
-- Out-of-vocabulary words: there is no refusal mechanism, so the model will invent forms
+- Southern Tujia (Luxi) and non-Longshan varieties without an explicit dialect hint; with a hint,
+  Baojing reaches only ~0.48 similarity and Luxi stays near 0.26
+- Out-of-vocabulary words: the adapter itself has no refusal mechanism, so it will invent
+  forms; `--lexicon` adds dictionary lookup and refusal outside the model (see above)
 
 ## Evaluation summary
 
-| Metric | Base | v0.2 |
-|---|---|---|
-| Lexicon 500, first-candidate exact | 0% | 5.8% |
-| Lexicon 500, edit similarity | 0.020* | 0.511 |
-| Single-entry 250, similarity | 0.024* | 0.449 |
-| Sentences 100, similarity (split decoding) | 0.082 | 0.451 |
-| Song lyrics, 12 lines, similarity | — | 0.583 |
+| Metric | Base | v0.2 | v0.4 | v0.5 | v0.6 |
+|---|---|---|---|---|---|
+| Lexicon 500, first-candidate exact | 0% | 5.8% | 8.8% | 6.0% | **9.0%** |
+| Lexicon 500, edit similarity | 0.020* | 0.511 | **0.542** | 0.515 | 0.527 |
+| Lexicon 500, similarity ≥0.8 | — | 14.0% | **18.4%** | 15.4% | 16.8% |
+| Single-entry 250, similarity | 0.024* | 0.449 | 0.420 | 0.441 | **0.449** |
+| Single-entry 250, dialect-prompted | — | — | 0.432 | 0.461 | 0.459 |
+| Sentences 100, similarity (split decoding) | 0.082 | 0.4511 | 0.4528 | **0.4675** | 0.4486 |
+| Song lyrics, 12 lines, similarity | — | 0.5159 | 0.5200 | **0.5622** | 0.5363 |
 
 \* Base model evaluated on the first 100 items only, so not directly comparable to the full sets.
+The lyrics row was re-measured for all four adapters with one command in 2026-12
+(`--split-sent`, `llm_holdout_songs.jsonl`); it replaces the 0.583 in the v0.2 report, which came
+from an earlier qualitative run.
+
+## Versions
+
+| Version | Data recipe | Status |
+|---|---|---|
+| v0.2 | 236k samples, Longshan standard | Published (GGUF build and CPU demo use this) |
+| v0.3 | Dialect-filtered, retrained from base | Negative result, not released |
+| v0.4 | v0.2 + dictionary examples & lyrics (274,940) | Internal |
+| v0.5 | v0.4 + variety-conditioned samples, 27% dialect | Internal; best sentence and lyric similarity |
+| v0.6 | v0.4 + variety-conditioned samples, 11% dialect | **Published; best exact lookup** |
+
+All v0.3–v0.6 adapters are trained from the v0.2 adapter as a starting point, not from the base model.
+The differences between v0.4, v0.5 and v0.6 are small in practice (1–3 items per gold set); the
+noticeable gains over v0.2 are in lookup accuracy and in the absence of gross errors such as
+pinyin leakage or repeated syllables. See [MODEL_CARD.md](MODEL_CARD.md) for the full comparison.
+
+A 2,000-step "northern replay" stage was run after v0.6 and discarded — it cut exact lookup from
+9.0% to 6.8% without restoring anything else. The published `tujia-llm-8b-v0.6` is the checkpoint
+before that stage.
 
 Full tables, dialect breakdowns, and failure modes: [docs/eval-v0.2.md](docs/eval-v0.2.md).
 
@@ -124,6 +181,7 @@ Output uses mixed Ye pinyin / IPA notation with superscript tone digits, e.g. `z
 
 ```
 scripts/infer.py        inference example
+docs/note.md            technical and usage note (Chinese)
 docs/eval-v0.2.md       evaluation report
 release/                release config and upload script
 MODEL_CARD.md           model card
