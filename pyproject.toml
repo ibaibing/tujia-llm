@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tujia-llm"
-version = "0.2.0"
+version = "0.6.0"
 description = "Tujia language generation with a LoRA adapter on Qwen3-8B (MLX, Apple Silicon)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,8 +24,8 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/ibaibing/tujia-llm"
-"Model (Hugging Face)" = "https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.2"
-"Model (ModelScope)" = "https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.2"
+"Model (Hugging Face)" = "https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.6"
+"Model (ModelScope)" = "https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.6"
 
 [project.scripts]
 tujia-llm = "tujia_llm.cli:main"

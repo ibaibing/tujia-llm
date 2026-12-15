@@ -5,7 +5,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
-DEFAULT_REPO = "TujiaNLP/tujia-llm-8b-v0.2"
+DEFAULT_REPO = "TujiaNLP/tujia-llm-8b-v0.6"
 BASE_BF16 = "mlx-community/Qwen3-8B-bf16"
 BASE_4BIT = "mlx-community/Qwen3-8B-4bit"
 
