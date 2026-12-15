@@ -18,6 +18,9 @@ from pathlib import Path
 
 import gradio as gr
 
+from ipa_kb import IPA_CSS, IPA_HTML, IPA_JS
+from demo_nav import NAV_CSS, nav_html
+
 REPO = os.environ.get("TUJIA_LLM_REPO", "TujiaNLP/tujia-llm-8b-v0.2-gguf")
 GGUF = os.environ.get("TUJIA_LLM_FILE", "tujia-llm-8b-v0.2-Q4_K_M.gguf")
 N_CTX = int(os.environ.get("TUJIA_LLM_CTX", "1024"))
@@ -89,6 +92,45 @@ def _phase_text() -> str:
     return f"模型准备中……已等待 {waited}s"
 
 
+def _stream(question: str):
+    """逐块产出模型输出；网页对话与 MCP 工具共用这一份解码逻辑。"""
+    for chunk in _state["llm"].create_completion(
+        PROMPT.format(q=question),
+        max_tokens=MAX_TOKENS,
+        temperature=0.0,
+        stop=["<|im_end|>"],
+        stream=True,
+    ):
+        piece = chunk["choices"][0]["text"]
+        if piece:
+            yield piece
+
+
+def ask(question: str) -> str:
+    """向土家语大模型提问，返回模型生成的回答。
+
+    这是一个 8B 模型的 Q4_K_M 量化版，跑在 2 核 CPU 上：速度约 1 token/s，
+    单次回答最多 160 token，因此调用可能耗时数十秒；首次调用时模型可能仍在
+    下载或加载（约 2–4 分钟），此时返回等待提示。
+
+    Args:
+        question: 要提问的内容，中文或土家语均可。
+
+    Returns:
+        模型生成的回答文本。
+    """
+    if not question or not question.strip():
+        return "请输入内容。"
+    deadline = time.time() + 55
+    while _state["llm"] is None and not _state["error"] and time.time() < deadline:
+        time.sleep(2)
+    if _state["error"]:
+        return f"模型加载失败：{_state['error']}"
+    if _state["llm"] is None:
+        return "模型仍在加载（首次约 2–4 分钟），请稍后重试。"
+    return "".join(_stream(question.strip())).strip()
+
+
 def chat(message, history):
     if not message or not message.strip():
         yield "", "请输入内容。"
@@ -105,20 +147,10 @@ def chat(message, history):
         yield "", f"模型加载失败：{_state['error']}"
         return
 
-    llm = _state["llm"]
     out = ""
     started = time.time()
     n = 0
-    for chunk in llm.create_completion(
-        PROMPT.format(q=message.strip()),
-        max_tokens=MAX_TOKENS,
-        temperature=0.0,
-        stop=["<|im_end|>"],
-        stream=True,
-    ):
-        piece = chunk["choices"][0]["text"]
-        if not piece:
-            continue
+    for piece in _stream(message.strip()):
         out += piece
         n += 1
         if n % 8 == 0:
@@ -155,14 +187,21 @@ EXAMPLES = [
 ]
 
 _LAUNCH_HAS_CSS = "css" in inspect.signature(gr.Blocks.launch).parameters
+# gradio 4.x 没有 mcp_server；本地开发用 4.44 时跳过，线上 6.x 正常开启
+_LAUNCH_HAS_MCP = "mcp_server" in inspect.signature(gr.Blocks.launch).parameters
 
-with gr.Blocks(title="土家语大模型 · CPU 演示", css=None if _LAUNCH_HAS_CSS else CSS) as demo:
+with gr.Blocks(title="土家语大模型 · CPU 演示",
+               css=None if _LAUNCH_HAS_CSS else (CSS + IPA_CSS + NAV_CSS)) as demo:
+    gr.HTML(nav_html("llm"))
     gr.Markdown(INTRO)
     prompt = gr.Textbox(
         label="提问",
         placeholder="例如：土家语里的「谢谢」怎么说？",
         lines=2,
+        elem_id="ipa-input",
     )
+    with gr.Accordion("输入键盘（Ye / IPA / 语音）", open=False) as kb_acc:
+        gr.HTML(IPA_HTML)
     btn = gr.Button("生成", variant="primary")
     status = gr.Markdown("", elem_classes="speed")
     answer = gr.Markdown(label="回答")
@@ -175,6 +214,13 @@ with gr.Blocks(title="土家语大模型 · CPU 演示", css=None if _LAUNCH_HAS
 
     btn.click(chat, inputs=[prompt], outputs=[status, answer], api_name=False)
     prompt.submit(chat, inputs=[prompt], outputs=[status, answer], api_name=False)
+    # MCP / API 入口：组件不可见，只用来把 ask 暴露成具名端点（api_visibility 默认 public）
+    api_btn = gr.Button(visible=False)
+    api_out = gr.Markdown(visible=False)
+    api_btn.click(ask, inputs=[prompt], outputs=[api_out], api_name="ask")
+    demo.load(None, None, None, js=IPA_JS)
+    if hasattr(kb_acc, "expand"):
+        kb_acc.expand(None, None, None, js=IPA_JS)
 
 # Start downloading/loading in the background as soon as the process is up,
 # so the page is usable immediately and the first click does not start from zero.
@@ -182,5 +228,6 @@ threading.Thread(target=_warm, daemon=True).start()
 
 if __name__ == "__main__":
     demo.queue(default_concurrency_limit=1).launch(
-        **({"css": CSS} if _LAUNCH_HAS_CSS else {})
+        **({"mcp_server": True} if _LAUNCH_HAS_MCP else {}),
+        **({"css": CSS + IPA_CSS + NAV_CSS} if _LAUNCH_HAS_CSS else {})
     )
