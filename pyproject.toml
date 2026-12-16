@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tujia-llm"
-version = "0.6.0"
+version = "0.6.1"
 description = "Tujia language generation with a LoRA adapter on Qwen3-8B (MLX, Apple Silicon)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -19,6 +19,7 @@ classifiers = [
 ]
 dependencies = [
   "huggingface_hub>=0.24",
+  "tujia-nlp>=0.6.0",
   "mlx-lm>=0.21; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
