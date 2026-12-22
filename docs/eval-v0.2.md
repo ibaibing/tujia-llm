@@ -1,5 +1,8 @@
 # Evaluation — tujia-llm v0.2
 
+> Historical document. The numbers below predate the unified TujiaNLP tone-preserving
+> normalization; see [eval-v0.10.md](eval-v0.10.md) for current results.
+
 Date: 2026-11-11. Frozen sets: `tujia-multimodal-corpus/eval/` (seed 42).
 
 ## Evaluation sets

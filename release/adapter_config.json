@@ -9,7 +9,7 @@
   },
   "mask_prompt": true,
   "max_seq_length": 512,
-  "iters": 47000,
-  "learning_rate": 1e-05,
+  "iters": 2500,
+  "learning_rate": 5e-06,
   "batch_size": 4
 }

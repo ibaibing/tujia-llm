@@ -20,9 +20,10 @@ import gradio as gr
 
 from ipa_kb import IPA_CSS, IPA_HTML, IPA_JS
 from demo_nav import NAV_CSS, nav_html
+from tujia_nlp.normalize import prepare_input
 
-REPO = os.environ.get("TUJIA_LLM_REPO", "TujiaNLP/tujia-llm-8b-v0.6-gguf")
-GGUF = os.environ.get("TUJIA_LLM_FILE", "tujia-llm-8b-v0.6-Q4_K_M.gguf")
+REPO = os.environ.get("TUJIA_LLM_REPO", "TujiaNLP/tujia-llm-8b-v0.10-gguf")
+GGUF = os.environ.get("TUJIA_LLM_FILE", "tujia-llm-8b-v0.10-Q4_K_M.gguf")
 N_CTX = int(os.environ.get("TUJIA_LLM_CTX", "1024"))
 N_THREADS = int(os.environ.get("TUJIA_LLM_THREADS", "2"))
 MAX_TOKENS = int(os.environ.get("TUJIA_LLM_MAX_TOKENS", "160"))
@@ -92,6 +93,16 @@ def _phase_text() -> str:
     return f"模型准备中……已等待 {waited}s"
 
 
+def _prepare_question(question: str) -> str:
+    """Normalise IPA/Ye user input with TujiaNLP; Chinese prompts pass through."""
+    return prepare_input(question).normalized or question
+
+
+def _postprocess_answer(text: str) -> str:
+    """Canonicalise IPA spans in the answer; Chinese/English is unchanged."""
+    return prepare_input(text).normalized or text
+
+
 def _stream(question: str):
     """逐块产出模型输出；网页对话与 MCP 工具共用这一份解码逻辑。"""
     for chunk in _state["llm"].create_completion(
@@ -128,7 +139,9 @@ def ask(question: str) -> str:
         return f"模型加载失败：{_state['error']}"
     if _state["llm"] is None:
         return "模型仍在加载（首次约 2–4 分钟），请稍后重试。"
-    return "".join(_stream(question.strip())).strip()
+    q = _prepare_question(question.strip())
+    out = "".join(_stream(q)).strip()
+    return _postprocess_answer(out)
 
 
 def chat(message, history):
@@ -150,7 +163,8 @@ def chat(message, history):
     out = ""
     started = time.time()
     n = 0
-    for piece in _stream(message.strip()):
+    q = _prepare_question(message.strip())
+    for piece in _stream(q):
         out += piece
         n += 1
         if n % 8 == 0:
@@ -159,7 +173,11 @@ def chat(message, history):
         else:
             yield "", out
     rate = n / max(time.time() - started, 0.1)
-    yield f"完成：{n} token，{rate:.1f} token/s", out
+    final = _postprocess_answer(out)
+    if final != out:
+        yield f"完成：{n} token，{rate:.1f} token/s（已用 TujiaNLP 规范化）", final
+    else:
+        yield f"完成：{n} token，{rate:.1f} token/s", out
 
 
 CSS = """
@@ -171,7 +189,7 @@ CSS = """
 INTRO = """
 # 土家语大模型 · CPU 演示
 
-土家语使用人口不足十万，公开可用的语言模型长期为零。这里是 **tujia-llm-8b-v0.6**
+土家语使用人口不足十万，公开可用的语言模型长期为零。这里是 **tujia-llm-8b-v0.10**
 （基于 Qwen3-8B 继续训练）的量化版本，在免费 CPU 容器里跑：4.7 GB 权重、2 核、
 约 **1 token/s**。
 
@@ -208,7 +226,7 @@ with gr.Blocks(title="土家语大模型 · CPU 演示",
     with gr.Accordion("示例与说明", open=False):
         gr.Examples(EXAMPLES, inputs=prompt)
         gr.Markdown(
-            "<div class='note'>模型：<code>TujiaNLP/tujia-llm-8b-v0.6-gguf</code>，"
+            "<div class='note'>模型：<code>TujiaNLP/tujia-llm-8b-v0.10-gguf</code>，"
             "Q4_K_M 量化，上下文 1024。纯 CPU 推理，结果仅供演示，未经人工校对。</div>"
         )
 

@@ -5,7 +5,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
-DEFAULT_REPO = "TujiaNLP/tujia-llm-8b-v0.6"
+DEFAULT_REPO = "TujiaNLP/tujia-llm-8b-v0.10"
 BASE_BF16 = "mlx-community/Qwen3-8B-bf16"
 BASE_4BIT = "mlx-community/Qwen3-8B-4bit"
 
@@ -16,7 +16,7 @@ TPL_ZH2TJ = "把这句话翻译成土家语：{text}"
 TPL_TJ2ZH = "把这句话翻译成汉语：{text}"
 TPL_TJ2EN = "把这句话翻译成英语：{text}"
 
-VARIETIES = ["龙山", "保靖", "泸溪", "永顺", "来凤"]
+VARIETIES = ["龙山", "保靖", "永顺", "来凤", "碗米坡", "泸溪潭溪", "仙仁"]
 
 
 @dataclass

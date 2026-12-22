@@ -1,12 +1,12 @@
 # tujia-llm
 
-LoRA weights and evaluation for Tujia language generation. Current release: **v0.6** (research preview); first public release was v0.2. v0.1 was internal only.
+LoRA weights and evaluation for Tujia language generation. Current release: **v0.10** (research preview); first public release was v0.2. v0.1 was internal only.
 
 > **Status: research preview.** Suitable for draft lookup and short-sentence translation, not for
-> authoritative output. **v0.6** is the recommended build: 9.0% exact word-lookup and 0.527 edit
-> similarity on the frozen lexicon-500 set, sentence similarity 0.45. It ships as an MLX adapter
-> (Apple Silicon) and as a GGUF build (Windows / Linux / Intel Macs); the CPU demo runs the GGUF.
-> See [evaluation](docs/eval-v0.2.md) for details.
+> authoritative output. **v0.10** is the recommended build: 19.2% exact word-lookup and 0.6381 edit
+> similarity on the frozen lexicon-500 set, sentence IPA similarity 0.4938. It ships as an MLX
+> adapter (Apple Silicon) and as a GGUF build (Windows / Linux / Intel Macs); the CPU demo runs
+> the GGUF. See [evaluation](docs/eval-v0.10.md) for details.
 
 ## Model
 
@@ -15,22 +15,26 @@ LoRA weights and evaluation for Tujia language generation. Current release: **v0
 | Base model | `Qwen/Qwen3-8B` (base, not instruct); MLX conversion `mlx-community/Qwen3-8B-bf16` |
 | Method | LoRA, rank 16, 16 layers, scale 32, dropout 0.05 |
 | Weight size | 74 MB (`adapters.safetensors`) |
-| Training steps | v0.2: 35,000 + 12,000 continued; v0.6: v0.4 + 10,000 continued |
-| Target variety | Northern Tujia, Longshan standard |
+| Training steps | v0.2: 35,000 + 12,000 continued; v0.6: v0.4 + 10,000; v0.10: v0.9 + 2,500 (cumulative 101,500) |
+| Normalization | TujiaNLP 0.7.1 (`normalize_ipa`), tone-preserving; input/output canonicalised by the CLI |
+| Target variety | Northern Tujia with point-labelled data (保靖 / 龙山 / 永顺 / 来凤 / 碗米坡 / 泸溪潭溪 / 仙仁) |
 | License | Research use only; see [NOTICE](NOTICE) |
 
 ## Download
 
 | Channel | Location |
 |---|---|
+| ModelScope (MLX, v0.10) | [TujiaNLP/tujia-llm-8b-v0.10](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.10) |
+| Hugging Face (MLX, v0.10) | [TujiaNLP/tujia-llm-8b-v0.10](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.10) |
+| Hugging Face (GGUF, v0.10) | [TujiaNLP/tujia-llm-8b-v0.10-gguf](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.10-gguf) |
+| ModelScope (GGUF, v0.10) | [TujiaNLP/tujia-llm-8b-v0.10-gguf](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.10-gguf) |
 | ModelScope (MLX, v0.6) | [TujiaNLP/tujia-llm-8b-v0.6](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.6) |
 | Hugging Face (MLX, v0.6) | [TujiaNLP/tujia-llm-8b-v0.6](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.6) |
-| Hugging Face (GGUF, v0.6) | [TujiaNLP/tujia-llm-8b-v0.6-gguf](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.6-gguf) |
 | ModelScope (GGUF, v0.6) | [TujiaNLP/tujia-llm-8b-v0.6-gguf](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.6-gguf) |
 | ModelScope (MLX, v0.2) | [TujiaNLP/tujia-llm-8b-v0.2](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.2) |
 | ModelScope (GGUF, v0.2) | [TujiaNLP/tujia-llm-8b-v0.2-gguf](https://modelscope.cn/models/TujiaNLP/tujia-llm-8b-v0.2-gguf) |
 | Hugging Face (v0.2) | [MLX adapter](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.2) · [GGUF shards](https://huggingface.co/TujiaNLP/tujia-llm-8b-v0.2-gguf) |
-| GitHub Releases | `github.com/ibaibing/tujia-llm/releases` → `tujia-llm-8b-v0.6.tar.gz`, `tujia-llm-8b-v0.2.tar.gz` |
+| GitHub Releases | `github.com/ibaibing/tujia-llm/releases` → `tujia-llm-8b-v0.10.tar.gz`, `tujia-llm-8b-v0.6.tar.gz`, `tujia-llm-8b-v0.2.tar.gz` |
 | PyPI | `pip install tujia-llm` (Apple Silicon) |
 
 ## Install
@@ -43,8 +47,8 @@ LoRA weights and evaluation for Tujia language generation. Current release: **v0
 | 16 GB | `--precision 4bit` | ~4.5 GB | Runs, but output degrades visibly (repetition, tone errors) |
 
 ```bash
-pip install tujia-llm                                # 0.6.0 from PyPI
-pip install dist/tujia_llm-0.6.0-py3-none-any.whl    # offline / local wheel
+pip install tujia-llm                                # 0.10.0 from PyPI
+pip install dist/tujia_llm-0.10.0-py3-none-any.whl   # offline / local wheel
 ```
 
 The wheel contains code only. Weights (74 MB) and the base model are downloaded on first run.
@@ -61,7 +65,12 @@ tujia-llm translate "zɤ³⁵" --to en
 ```
 
 Options: `--adapter` (local directory or HF repo id), `--precision auto|bf16|4bit`,
-`--max-tokens`, `--json`.
+`--max-tokens`, `--json`. Lookup accepts `--variety` with any trained point label:
+龙山 / 保靖 / 永顺 / 来凤 / 碗米坡 / 泸溪潭溪 / 仙仁.
+
+Input and Tujia output pass through TujiaNLP 0.7.1: aspiration `h → ʰ`, glyph variants and tone
+superscripts are normalised, and a normalised-input note appears when the input changed. Original
+tone values and point-specific forms are preserved, not merged across dialects.
 
 ```bash
 tujia-llm lookup 酒 --adapter /path/to/adapter-dir --json
@@ -89,9 +98,8 @@ Or set `TUJIA_LEXICON` once. With a lexicon loaded:
   correctness check.
 
 On the frozen gold sets the dictionary alone answers 48.0% top-1 / 63.8% within eight
-candidates (lexicon 500) and 42.4% top-1 / 54.8% (single-entry 250), against 8.8% and 2.0%
-first-candidate exact for the v0.4 adapter. Query normalisation handles `砍/割`-style
-multi-sense glosses, `词性` prefixes, and parenthetical variants such as `擦黑（黄昏）`.
+candidates (lexicon 500) and 42.4% top-1 / 54.8% (single-entry 250). Query normalisation handles
+`砍/割`-style multi-sense glosses, `词性` prefixes, and parenthetical variants such as `擦黑（黄昏）`.
 
 For development, `python scripts/infer.py` offers the same prompts without installation.
 
@@ -102,11 +110,11 @@ with llama.cpp or Ollama — see [docs/windows-gguf.md](docs/windows-gguf.md).
 
 | File | Size | Memory |
 |---|---|---|
-| `gguf/tujia-llm-8b-v0.6-Q4_K_M.gguf` | 4.7 GB | 16 GB+ |
-| `gguf/tujia-llm-8b-v0.6-f16.gguf` | 15 GB | 20 GB+ |
+| `gguf/tujia-llm-8b-v0.10-Q4_K_M.gguf` | 4.7 GB | 16 GB+ |
+| `gguf/tujia-llm-8b-v0.10-f16.gguf` | 15 GB | 20 GB+ |
 
-Q4_K_M keeps word lookup identical to the bf16 adapter but long sentences drift (tone values
-55 → 53, different tail). The v0.2 GGUF build remains downloadable.
+Q4_K_M keeps word lookup close to the bf16 adapter but long sentences drift (tone values and
+tails may change). The v0.6 and v0.2 GGUF builds remain downloadable.
 
 ```powershell
 ollama create tujia -f gguf/Modelfile
@@ -118,87 +126,53 @@ ollama run tujia "「酒」用土家语怎么说？"
 **Works**
 
 - Chinese word → Tujia form + IPA (reliable for high-frequency words)
-- Chinese short sentence → Tujia sentence (stable up to roughly 8 syllables)
-- Tujia sentence → English
+- Chinese short sentence → Tujia sentence
+- Tujia sentence → Chinese and English
+- Point-labelled prompts such as `「酒」用土家语怎么说？（保靖话）`
 
 **Does not work**
 
 - Authoritative translation, publication-grade text, legal or medical use
 - Folk songs, ritual language, and other low-resource registers
-- Southern Tujia (Luxi) and non-Longshan varieties without an explicit dialect hint; with a hint,
-  Baojing reaches only ~0.48 similarity and Luxi stays near 0.26
+- Southern Tujia (Luxi) and other varieties without support; point labels help covered points,
+  Luxi remains weak
 - Out-of-vocabulary words: the adapter itself has no refusal mechanism, so it will invent
   forms; `--lexicon` adds dictionary lookup and refusal outside the model (see above)
 
 ## Evaluation summary
 
-| Metric | Base | v0.2 | v0.4 | v0.5 | v0.6 |
-|---|---|---|---|---|---|
-| Lexicon 500, first-candidate exact | 0% | 5.8% | 8.8% | 6.0% | **9.0%** |
-| Lexicon 500, edit similarity | 0.020* | 0.511 | **0.542** | 0.515 | 0.527 |
-| Lexicon 500, similarity ≥0.8 | — | 14.0% | **18.4%** | 15.4% | 16.8% |
-| Single-entry 250, similarity | 0.024* | 0.449 | 0.420 | 0.441 | **0.449** |
-| Single-entry 250, dialect-prompted | — | — | 0.432 | 0.461 | 0.459 |
-| Sentences 100, similarity (split decoding) | 0.082 | 0.4511 | 0.4528 | **0.4675** | 0.4486 |
-| Song lyrics, 12 lines, similarity | — | 0.5159 | 0.5200 | **0.5622** | 0.5363 |
+All numbers below use the unified TujiaNLP tone-preserving normalisation applied to both
+prediction and gold. They are not comparable to figures from earlier releases, which were
+computed before tone preservation was enforced.
 
-\* Base model evaluated on the first 100 items only, so not directly comparable to the full sets.
-The lyrics row was re-measured for all four adapters with one command in 2026-12
-(`--split-sent`, `llm_holdout_songs.jsonl`); it replaces the 0.583 in the v0.2 report, which came
-from an earlier qualitative run.
+| Metric | v0.6 (unified) | v0.8 | v0.9 | **v0.10** |
+|---|---|---|---|---|
+| Lexicon 500, first-candidate exact | 6.8% | 16.2% | 17.6% | **19.2%** |
+| Lexicon 500, edit similarity | 0.5052 | 0.6161 | 0.6237 | **0.6381** |
+| Lexicon 500, similarity ≥0.8 | 14.8% | 32.0% | 34.4% | **36.6%** |
+| Single-entry 250, exact | 2.8% | 2.0% | 3.2% | **3.2%** |
+| Single-entry 250, similarity | 0.4391 | 0.4508 | 0.4464 | **0.4691** |
+| Single-entry 250, similarity ≥0.8 | 9.2% | 10.4% | 8.0% | **13.6%** |
+| Sentences 100, IPA similarity | 0.3577 | 0.4767 | 0.4703 | **0.4938** |
+
+Sentence similarity is a character-sequence similarity ratio on IPA with tones kept, not an
+accuracy figure. See [docs/eval-v0.10.md](docs/eval-v0.10.md) for the full breakdown, including
+the real-use set and checkpoint comparison.
 
 ## Versions
 
 | Version | Data recipe | Status |
 |---|---|---|
-| v0.2 | 236k samples, Longshan standard | Published (GGUF build and CPU demo use this) |
+| v0.2 | 236k samples, Longshan standard | Published |
 | v0.3 | Dialect-filtered, retrained from base | Negative result, not released |
-| v0.4 | v0.2 + dictionary examples & lyrics (274,940) | Internal |
-| v0.5 | v0.4 + variety-conditioned samples, 27% dialect | Internal; best sentence and lyric similarity |
-| v0.6 | v0.4 + variety-conditioned samples, 11% dialect | **Published; best exact lookup** |
+| v0.4 | v0.2 + dictionary examples & lyrics | Internal |
+| v0.5 | v0.4 + variety-conditioned samples, 27% dialect | Internal |
+| v0.6 | v0.4 + variety-conditioned samples, 11% dialect | Published |
+| v0.7 | v0.6 + leak cleanup + long-sentence data | Internal |
+| v0.8 | Prompt-target consolidation, long-sentence upsampling | Internal |
+| v0.9 | Plus unified phrase pairs and verified entries | Internal |
+| v0.10 | Plus point-labelled language-survey and dictionary data, original tones, TujiaNLP-normalised | **Published; current recommended build** |
 
-All v0.3–v0.6 adapters are trained from the v0.2 adapter as a starting point, not from the base model.
-The differences between v0.4, v0.5 and v0.6 are small in practice (1–3 items per gold set); the
-noticeable gains over v0.2 are in lookup accuracy and in the absence of gross errors such as
-pinyin leakage or repeated syllables. See [MODEL_CARD.md](MODEL_CARD.md) for the full comparison.
-
-A 2,000-step "northern replay" stage was run after v0.6 and discarded — it cut exact lookup from
-9.0% to 6.8% without restoring anything else. The published `tujia-llm-8b-v0.6` is the checkpoint
-before that stage.
-
-Full tables, dialect breakdowns, and failure modes: [docs/eval-v0.2.md](docs/eval-v0.2.md).
-
-## Prompt format
-
-The model was trained on four fixed templates. Keep them unchanged at inference time:
-
-```
-「{Chinese word}」用土家语怎么说？
-把这句话翻译成土家语：{Chinese sentence}
-把这句话翻译成汉语：{Tujia sentence}
-把这句话翻译成英语：{Tujia sentence}
-```
-
-Output uses mixed Ye pinyin / IPA notation with superscript tone digits, e.g. `zɤ³⁵`.
-
-## Layout
-
-```
-scripts/infer.py        inference example
-docs/note.md            technical and usage note (Chinese)
-docs/eval-v0.2.md       evaluation report
-release/                release config and upload script
-MODEL_CARD.md           model card
-NOTICE                  usage boundaries
-```
-
-## Citation
-
-```bibtex
-@misc{tujia-llm-v0.1,
-  title  = {tujia-llm: LoRA adapter for Tujia language generation (v0.2)},
-  author = {ibaibing},
-  year   = {2026},
-  note   = {Research preview}
-}
-```
+All v0.3–v0.10 adapters are trained from the v0.2 chain as a starting point, not from the base
+model. A from-scratch line (v1.0–v1.3, 180k steps) on deduplicated and re-weighted data was
+evaluated in 2026-12 but did not surpass v0.10-2.5k overall; see the model card.

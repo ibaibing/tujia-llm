@@ -3,7 +3,7 @@
 
 Usage:
   python scripts/infer.py --prompt "「酒」用土家语怎么说？"
-  python scripts/infer.py --adapter TujiaNLP/tujia-llm-8b-v0.2 --prompt "把这句话翻译成土家语：大家都过好日子。"
+  python scripts/infer.py --adapter TujiaNLP/tujia-llm-8b-v0.10 --prompt "把这句话翻译成土家语：大家都过好日子。"
   python scripts/infer.py --file prompts.txt
 """
 import argparse
@@ -24,7 +24,7 @@ def resolve_adapter(spec: str) -> str:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="mlx-community/Qwen3-8B-bf16")
-    ap.add_argument("--adapter", default="TujiaNLP/tujia-llm-8b-v0.2",
+    ap.add_argument("--adapter", default="TujiaNLP/tujia-llm-8b-v0.10",
                     help="local directory or Hugging Face repo id")
     ap.add_argument("--prompt", default="")
     ap.add_argument("--file", default="", help="one prompt per line")

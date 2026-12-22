@@ -7,12 +7,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 ORG="${ORG:-TujiaNLP}"
-REPO="${REPO:-tujia-llm-8b-v0.6}"
-VERSION="${VERSION:-v0.6}"
-GGUF_REPO="${GGUF_REPO:-tujia-llm-8b-v0.6-gguf}"
-WEIGHTS="${WEIGHTS:-$HOME/workspace/github/your-repos/tujia-llm-lab/adapters/tujia-lora-ipa-qwen3-8b-v06-release/adapters.safetensors}"
+REPO="${REPO:-tujia-llm-8b-v0.10}"
+VERSION="${VERSION:-v0.10}"
+GGUF_REPO="${GGUF_REPO:-tujia-llm-8b-v0.10-gguf}"
+WEIGHTS="${WEIGHTS:-$HOME/workspace/github/your-repos/tujia-llm-lab/adapters/tujia-lora-ipa-qwen3-8b-v010-2k5/adapters.safetensors}"
 SHARDS_DIR="${SHARDS_DIR:-/tmp/gguf-lfs}"          # llama-gguf-split output
-SINGLE_GGUF="${SINGLE_GGUF:-$ROOT/gguf/tujia-llm-8b-v0.6-Q4_K_M.gguf}"
+SINGLE_GGUF="${SINGLE_GGUF:-$ROOT/gguf/tujia-llm-8b-v0.10-Q4_K_M.gguf}"
 
 STAGE="$(mktemp -d)"
 GGUF_HF="$(mktemp -d)"
