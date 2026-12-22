@@ -210,10 +210,57 @@ def _split_tujia_text(text: str, max_chars: int | None = None) -> list[tuple[str
                          clause_re=_CLAUSE_RE_TJ)
 
 
+_QUOTE_RE = re.compile(r'“([^”]+)”|「([^」]+)」|『([^』]+)』|"([^"]+)"', re.S)
+_WRAPPER_HINTS = ("翻译", "什么意思", "意思", "怎么说", "如下", "这段", "下面", "原文", "内容")
+
+
+def _extract_content_and_direction(text: str, direction: str) -> tuple[str, str, bool]:
+    """从「如下这段话什么意思“...”」这类提问中提取引号内正文，并推断翻译方向。
+
+    返回 (正文, 方向, 是否提取了引号内容)。只有引号内容占主导且引号外是
+    指令性文字时才提取，避免把正文内部的引号对话误当成整篇内容。
+    """
+    raw = text.strip()
+    best = None
+    for m in _QUOTE_RE.finditer(raw):
+        inner = next((g for g in m.groups() if g is not None) or "", "").strip()
+        if inner and (best is None or len(inner) > len(best[2])):
+            best = (m.start(), m.end(), inner)
+
+    content = raw
+    extracted = False
+    if best:
+        start, end, inner = best
+        outside = (raw[:start] + raw[end:]).strip()
+        raw_len = len(re.sub(r"\s+", "", raw))
+        inner_len = len(re.sub(r"\s+", "", inner))
+        whole_quote = not outside
+        wrapper_like = any(k in outside for k in _WRAPPER_HINTS)
+        if whole_quote or (wrapper_like and inner_len >= 0.25 * max(raw_len, 1)):
+            content = inner
+            extracted = True
+
+    probe = raw if not extracted else (raw.replace(best[2], "") if best else raw)
+    inferred = direction
+    looks_tujia = bool(re.search(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]", content))
+    if looks_tujia:
+        if any(k in probe for k in ("什么意思", "翻译成汉语", "汉语意思")):
+            inferred = "土家语 → 汉语"
+        elif any(k in probe for k in ("翻译成土家语", "用土家语怎么说")):
+            inferred = "中文 → 土家语"
+    elif any(k in probe for k in ("翻译成土家语", "用土家语怎么说")):
+        inferred = "中文 → 土家语"
+    return content, inferred, extracted
+
+
 def _translate_long_chat(text: str, direction: str = "中文 → 土家语"):
     """长文分段翻译生成器：逐段请求模型并实时返回进度与拼接译文。"""
-    to_zh = direction.startswith("土家语")
     text = text.strip()
+    if not text:
+        yield "", "请输入内容。"
+        return
+    text, direction, extracted = _extract_content_and_direction(text, direction)
+    to_zh = direction.startswith("土家语")
     if not text:
         yield "", "请输入内容。"
         return
@@ -230,15 +277,17 @@ def _translate_long_chat(text: str, direction: str = "中文 → 土家语"):
         return
     total = len(chunks)
     chunk_limit = LONG_TJ_CHUNK_CHARS if to_zh else LONG_CHUNK_CHARS
+    prefix_note = "已提取引号内正文 · " if extracted else ""
     yield (
-        f"长文分段翻译（{direction}）：共 {total} 段（每段 ≤{chunk_limit} 字符）。"
+        f"长文分段翻译（{direction}）：{prefix_note}共 {total} 段（每段 ≤{chunk_limit} 字符）。"
         f"CPU 约 1 token/s，整篇可能需要数分钟到更久，请耐心等待…",
         f"准备翻译 {total} 段……",
     )
 
     if _state["llm"] is None:
         while _state["llm"] is None and not _state["error"]:
-            yield f"长文分段翻译（{direction}）：共 {total} 段 · {_phase_text()}", f"准备翻译 {total} 段……"
+            yield (f"长文分段翻译（{direction}）：共 {total} 段 · {_phase_text()}",
+                   f"准备翻译 {total} 段……")
             time.sleep(3)
     if _state["error"]:
         yield "", f"模型加载失败：{_state['error']}"
