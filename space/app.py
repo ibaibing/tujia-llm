@@ -278,8 +278,13 @@ def _translate_long_chat(text: str, direction: str = "中文 → 土家语"):
     total = len(chunks)
     chunk_limit = LONG_TJ_CHUNK_CHARS if to_zh else LONG_CHUNK_CHARS
     prefix_note = "已提取引号内正文 · " if extracted else ""
+    if total == 1:
+        size_note = (f"输入 {len(text)} 字，未超过单段上限 {chunk_limit}，"
+                     f"按 1 段整体翻译；超过上限会自动分段。")
+    else:
+        size_note = f"共 {total} 段（每段 ≤{chunk_limit} 字符）。"
     yield (
-        f"长文分段翻译（{direction}）：{prefix_note}共 {total} 段（每段 ≤{chunk_limit} 字符）。"
+        f"分段翻译（{direction}）：{prefix_note}{size_note}"
         f"CPU 约 1 token/s，整篇可能需要数分钟到更久，请耐心等待…",
         f"准备翻译 {total} 段……",
     )
