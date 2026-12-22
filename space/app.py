@@ -29,6 +29,7 @@ N_CTX = int(os.environ.get("TUJIA_LLM_CTX", "1024"))
 N_THREADS = int(os.environ.get("TUJIA_LLM_THREADS", "2"))
 MAX_TOKENS = int(os.environ.get("TUJIA_LLM_MAX_TOKENS", "160"))
 LONG_CHUNK_CHARS = int(os.environ.get("TUJIA_LLM_CHUNK_CHARS", "45"))
+LONG_TJ_CHUNK_CHARS = int(os.environ.get("TUJIA_LLM_TJ_CHUNK_CHARS", "120"))
 LONG_MAX_TOKENS = int(os.environ.get("TUJIA_LLM_LONG_MAX_TOKENS", "192"))
 LONG_MAX_CHARS = int(os.environ.get("TUJIA_LLM_LONG_MAX_CHARS", "3000"))
 
@@ -122,30 +123,65 @@ def _stream(question: str, max_tokens: int | None = None):
 
 
 _CLAUSE_RE = re.compile(r"([^。！？!?；;\n，,、：:]+)([。！？!?；;\n，,、：:]*)")
-_TRAIL_PUNCT = "。！？!?；;，,、：: \n"
+_CLAUSE_RE_TJ = re.compile(r"([^。！？!?；;\n，,、：:.]+)([。！？!?；;\n，,、：:.]*[ \t]*)")
+_TRAIL_PUNCT = "。！？!?；;，,、：:. \n"
 
 
-def _split_long_text(text: str, max_chars: int | None = None) -> list[tuple[str, str]]:
-    """把长文切成适合单次翻译的小段，并保留原标点与换行。
+def _hard_split_chars(body: str, limit: int) -> list[str]:
+    """中文等无分隔符号的超长片段：按字符硬切。"""
+    return [body[i:i + limit] for i in range(0, len(body), limit)]
 
-    返回 [(待翻译文本, 段后分隔符), ...]，每段文本不超过 max_chars 个字符。
-    先按句末标点/换行切分，超长无标点片段再按硬上限切分；
-    同一行内相邻的短句会贪心合并，减少解码轮次。
-    """
-    limit = max_chars or LONG_CHUNK_CHARS
+
+_TONE_CHARS = "⁰¹²³⁴⁵⁶⁷⁸⁹0123456789"
+
+
+def _hard_split_ipa(body: str, limit: int) -> list[str]:
+    """超长土家语 IPA 片段：优先在空格或声调边界切开，避免切断音节。"""
+    pieces: list[str] = []
+    rest = body.strip()
+    while len(rest) > limit:
+        window = rest[:limit]
+        cut = 0
+        sp = window.rfind(" ")
+        if sp >= limit * 0.4:
+            # 空格后可能紧跟声调？不会，空格就是词/音节边界
+            cut = sp
+        else:
+            for m in re.finditer(r"[⁰¹²³⁴⁵⁶⁷⁸⁹0-9]+", window):
+                if m.end() >= limit * 0.4:
+                    cut = m.end()
+            if cut and cut < len(rest) and rest[cut] in _TONE_CHARS:
+                # 切点落在声调数字中间：补到完整声调之后再切
+                while cut < len(rest) and rest[cut] in _TONE_CHARS:
+                    cut += 1
+            if not cut:
+                cut = limit
+        if cut <= 0:
+            cut = limit
+        piece = rest[:cut].strip()
+        if piece:
+            pieces.append(piece)
+        rest = rest[cut:].strip()
+    if rest:
+        pieces.append(rest)
+    return pieces
+
+
+def _split_chunks(text: str, max_chars: int, hard_split,
+                  clause_re: re.Pattern = _CLAUSE_RE) -> list[tuple[str, str]]:
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     raw: list[tuple[str, str]] = []
-    for body, delim in _CLAUSE_RE.findall(text):
+    for body, delim in clause_re.findall(text):
         body = body.strip()
         if not body:
             if delim and raw:
                 pb, pd = raw[-1]
                 raw[-1] = (pb, pd + delim)
             continue
-        if len(body) <= limit:
+        if len(body) <= max_chars:
             raw.append((body, delim))
             continue
-        pieces = [body[i:i + limit] for i in range(0, len(body), limit)]
+        pieces = hard_split(body, max_chars)
         for j, piece in enumerate(pieces):
             raw.append((piece, delim if j == len(pieces) - 1 else ""))
 
@@ -153,15 +189,30 @@ def _split_long_text(text: str, max_chars: int | None = None) -> list[tuple[str,
     for body, delim in raw:
         if merged:
             pb, pd = merged[-1]
-            if "\n" not in pd and len(pb) + len(pd) + len(body) <= limit:
+            if "\n" not in pd and len(pb) + len(pd) + len(body) <= max_chars:
                 merged[-1] = (pb + pd + body, delim)
                 continue
         merged.append((body, delim))
     return merged
 
 
-def _translate_long_chat(text: str):
+def _split_long_text(text: str, max_chars: int | None = None) -> list[tuple[str, str]]:
+    """把中文长文切成适合单次翻译的小段，并保留原标点与换行。
+
+    返回 [(待翻译文本, 段后分隔符), ...]，每段文本不超过 max_chars 个字符。
+    """
+    return _split_chunks(text, max_chars or LONG_CHUNK_CHARS, _hard_split_chars)
+
+
+def _split_tujia_text(text: str, max_chars: int | None = None) -> list[tuple[str, str]]:
+    """把土家语 IPA 长文切成适合单次翻译的小段，避免切断音节/声调。"""
+    return _split_chunks(text, max_chars or LONG_TJ_CHUNK_CHARS, _hard_split_ipa,
+                         clause_re=_CLAUSE_RE_TJ)
+
+
+def _translate_long_chat(text: str, direction: str = "中文 → 土家语"):
     """长文分段翻译生成器：逐段请求模型并实时返回进度与拼接译文。"""
+    to_zh = direction.startswith("土家语")
     text = text.strip()
     if not text:
         yield "", "请输入内容。"
@@ -173,20 +224,21 @@ def _translate_long_chat(text: str):
         )
         return
 
-    chunks = _split_long_text(text)
+    chunks = _split_tujia_text(text) if to_zh else _split_long_text(text)
     if not chunks:
         yield "", "请输入内容。"
         return
     total = len(chunks)
+    chunk_limit = LONG_TJ_CHUNK_CHARS if to_zh else LONG_CHUNK_CHARS
     yield (
-        f"长文分段翻译：共 {total} 段（每段 ≤{LONG_CHUNK_CHARS} 字）。"
+        f"长文分段翻译（{direction}）：共 {total} 段（每段 ≤{chunk_limit} 字符）。"
         f"CPU 约 1 token/s，整篇可能需要数分钟到更久，请耐心等待…",
         f"准备翻译 {total} 段……",
     )
 
     if _state["llm"] is None:
         while _state["llm"] is None and not _state["error"]:
-            yield f"长文分段翻译：共 {total} 段 · {_phase_text()}", f"准备翻译 {total} 段……"
+            yield f"长文分段翻译（{direction}）：共 {total} 段 · {_phase_text()}", f"准备翻译 {total} 段……"
             time.sleep(3)
     if _state["error"]:
         yield "", f"模型加载失败：{_state['error']}"
@@ -195,8 +247,10 @@ def _translate_long_chat(text: str):
     pieces: list[str] = []
     total_tokens = 0
     started = time.time()
+    prefix = "把这句话翻译成汉语：" if to_zh else "把这句话翻译成土家语："
     for idx, (src, delim) in enumerate(chunks, 1):
-        prompt = f"把这句话翻译成土家语：{src}"
+        src_in = _prepare_question(src)
+        prompt = f"{prefix}{src_in}"
         chunk_text = ""
         n = 0
         for piece in _stream(prompt, max_tokens=LONG_MAX_TOKENS):
@@ -256,13 +310,14 @@ def ask(question: str) -> str:
     return _postprocess_answer(out)
 
 
-def chat(message, history, long_mode: bool = False):
+def chat(message, history, long_mode: bool = False,
+         long_direction: str = "中文 → 土家语"):
     if not message or not message.strip():
         yield "", "请输入内容。"
         return
 
     if long_mode:
-        yield from _translate_long_chat(message)
+        yield from _translate_long_chat(message, long_direction)
         return
 
     # First click may land while the background warm-up is still running.
@@ -310,7 +365,7 @@ INTRO = """
 约 **1 token/s**。
 
 - 问题短一些、答案就不会等太久（默认最多 160 token）
-- 勾选「长文分段翻译」后，可按标点切分整段/整篇文章并逐段翻译（CPU 较慢，请控制篇幅，结果需人工校对）
+- 勾选「长文分段翻译」后，可按标点切分整段/整篇文章并逐段翻译；方向可选「中文→土家语」或「土家语→汉语」（CPU 较慢，请控制篇幅，结果需人工校对）
 - 首次使用要下载权重并加载，约 2–4 分钟，进度条会显示在下方
 - 想要正常速度需要 GPU；这个空间的用途是「能跑、能看」
 """
@@ -331,14 +386,20 @@ with gr.Blocks(title="土家语大模型 · CPU 演示",
     gr.Markdown(INTRO)
     prompt = gr.Textbox(
         label="提问 / 待翻译长文",
-        placeholder="例如：土家语里的「谢谢」怎么说？勾选下方「长文分段翻译」后可粘贴整段中文。",
+        placeholder="例如：土家语里的「谢谢」怎么说？勾选下方「长文分段翻译」后可粘贴整段中文或土家语。",
         lines=2,
         elem_id="ipa-input",
     )
     long_mode = gr.Checkbox(
-        label="长文分段翻译（中文→土家语，按标点切分）",
+        label="长文分段翻译（按标点切分）",
         value=False,
         info="逐段独立翻译并保留原标点/换行；适合整段文章，CPU 较慢，结果需人工校对。",
+    )
+    long_direction = gr.Radio(
+        choices=["中文 → 土家语", "土家语 → 汉语"],
+        value="中文 → 土家语",
+        label="长文翻译方向",
+        info="土家语长文会按标点/空格/声调边界切分，避免切断音节。",
     )
     with gr.Accordion("输入键盘（Ye / IPA / 语音）", open=False) as kb_acc:
         gr.HTML(IPA_HTML)
@@ -352,8 +413,8 @@ with gr.Blocks(title="土家语大模型 · CPU 演示",
             "Q4_K_M 量化，上下文 1024。纯 CPU 推理，结果仅供演示，未经人工校对。</div>"
         )
 
-    btn.click(chat, inputs=[prompt, long_mode], outputs=[status, answer], api_name=False)
-    prompt.submit(chat, inputs=[prompt, long_mode], outputs=[status, answer], api_name=False)
+    btn.click(chat, inputs=[prompt, long_mode, long_direction], outputs=[status, answer], api_name=False)
+    prompt.submit(chat, inputs=[prompt, long_mode, long_direction], outputs=[status, answer], api_name=False)
     # MCP / API 入口：组件不可见，只用来把 ask 暴露成具名端点（api_visibility 默认 public）
     api_btn = gr.Button(visible=False)
     api_out = gr.Markdown(visible=False)

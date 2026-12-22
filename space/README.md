@@ -11,7 +11,8 @@ app_file: app.py
 
 - 权重：`TujiaNLP/tujia-llm-8b-v0.10-gguf` 的 `Q4_K_M`（4.7 GB），首次启动自动下载
 - 上下文 1024，短问答最多生成 160 token，解码约 1 token/s
-- 勾选「长文分段翻译」后，可将整段中文按标点切成 ≤45 字的小段，逐段翻译并保留原标点/换行；
+- 勾选「长文分段翻译」后，可按标点切成小段逐段翻译并保留原标点/换行：
+  「中文 → 土家语」每段 ≤45 字；「土家语 → 汉语」每段 ≤120 字符（优先在空格/声调边界切开，不切断音节）
   每段最多 192 token，上限 3000 字，CPU 上整篇需要较长时间
 - 想换回上一版：把环境变量 `TUJIA_LLM_REPO`/`TUJIA_LLM_FILE` 指到
   `TujiaNLP/tujia-llm-8b-v0.6-gguf` 与 `tujia-llm-8b-v0.6-Q4_K_M.gguf` 即可
@@ -27,4 +28,5 @@ TUJIA_LLM_DIR=/path/to/gguf python app.py
 
 环境变量：`TUJIA_LLM_REPO`、`TUJIA_LLM_FILE`、`TUJIA_LLM_DIR`、`TUJIA_LLM_CTX`、
 `TUJIA_LLM_THREADS`、`TUJIA_LLM_MAX_TOKENS`、`TUJIA_LLM_CHUNK_CHARS`（默认 45）、
-`TUJIA_LLM_LONG_MAX_TOKENS`（默认 192）、`TUJIA_LLM_LONG_MAX_CHARS`（默认 3000）。
+`TUJIA_LLM_TJ_CHUNK_CHARS`（默认 120）、`TUJIA_LLM_LONG_MAX_TOKENS`（默认 192）、
+`TUJIA_LLM_LONG_MAX_CHARS`（默认 3000）。
