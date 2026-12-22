@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import inspect
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -27,6 +28,9 @@ GGUF = os.environ.get("TUJIA_LLM_FILE", "tujia-llm-8b-v0.10-Q4_K_M.gguf")
 N_CTX = int(os.environ.get("TUJIA_LLM_CTX", "1024"))
 N_THREADS = int(os.environ.get("TUJIA_LLM_THREADS", "2"))
 MAX_TOKENS = int(os.environ.get("TUJIA_LLM_MAX_TOKENS", "160"))
+LONG_CHUNK_CHARS = int(os.environ.get("TUJIA_LLM_CHUNK_CHARS", "45"))
+LONG_MAX_TOKENS = int(os.environ.get("TUJIA_LLM_LONG_MAX_TOKENS", "192"))
+LONG_MAX_CHARS = int(os.environ.get("TUJIA_LLM_LONG_MAX_CHARS", "3000"))
 
 # The model was trained with an empty, already-closed think block (see the
 # repo's Modelfile). Closing it up front keeps Qwen3 from entering think mode,
@@ -103,11 +107,11 @@ def _postprocess_answer(text: str) -> str:
     return prepare_input(text).normalized or text
 
 
-def _stream(question: str):
+def _stream(question: str, max_tokens: int | None = None):
     """逐块产出模型输出；网页对话与 MCP 工具共用这一份解码逻辑。"""
     for chunk in _state["llm"].create_completion(
         PROMPT.format(q=question),
-        max_tokens=MAX_TOKENS,
+        max_tokens=max_tokens or MAX_TOKENS,
         temperature=0.0,
         stop=["<|im_end|>"],
         stream=True,
@@ -115,6 +119,114 @@ def _stream(question: str):
         piece = chunk["choices"][0]["text"]
         if piece:
             yield piece
+
+
+_CLAUSE_RE = re.compile(r"([^。！？!?；;\n，,、：:]+)([。！？!?；;\n，,、：:]*)")
+_TRAIL_PUNCT = "。！？!?；;，,、：: \n"
+
+
+def _split_long_text(text: str, max_chars: int | None = None) -> list[tuple[str, str]]:
+    """把长文切成适合单次翻译的小段，并保留原标点与换行。
+
+    返回 [(待翻译文本, 段后分隔符), ...]，每段文本不超过 max_chars 个字符。
+    先按句末标点/换行切分，超长无标点片段再按硬上限切分；
+    同一行内相邻的短句会贪心合并，减少解码轮次。
+    """
+    limit = max_chars or LONG_CHUNK_CHARS
+    text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    raw: list[tuple[str, str]] = []
+    for body, delim in _CLAUSE_RE.findall(text):
+        body = body.strip()
+        if not body:
+            if delim and raw:
+                pb, pd = raw[-1]
+                raw[-1] = (pb, pd + delim)
+            continue
+        if len(body) <= limit:
+            raw.append((body, delim))
+            continue
+        pieces = [body[i:i + limit] for i in range(0, len(body), limit)]
+        for j, piece in enumerate(pieces):
+            raw.append((piece, delim if j == len(pieces) - 1 else ""))
+
+    merged: list[tuple[str, str]] = []
+    for body, delim in raw:
+        if merged:
+            pb, pd = merged[-1]
+            if "\n" not in pd and len(pb) + len(pd) + len(body) <= limit:
+                merged[-1] = (pb + pd + body, delim)
+                continue
+        merged.append((body, delim))
+    return merged
+
+
+def _translate_long_chat(text: str):
+    """长文分段翻译生成器：逐段请求模型并实时返回进度与拼接译文。"""
+    text = text.strip()
+    if not text:
+        yield "", "请输入内容。"
+        return
+    if len(text) > LONG_MAX_CHARS:
+        yield (
+            f"长文过长（{len(text)} 字），请控制在 {LONG_MAX_CHARS} 字以内，或分段多次粘贴。",
+            "原始长文超出上限，未开始翻译。",
+        )
+        return
+
+    chunks = _split_long_text(text)
+    if not chunks:
+        yield "", "请输入内容。"
+        return
+    total = len(chunks)
+    yield (
+        f"长文分段翻译：共 {total} 段（每段 ≤{LONG_CHUNK_CHARS} 字）。"
+        f"CPU 约 1 token/s，整篇可能需要数分钟到更久，请耐心等待…",
+        f"准备翻译 {total} 段……",
+    )
+
+    if _state["llm"] is None:
+        while _state["llm"] is None and not _state["error"]:
+            yield f"长文分段翻译：共 {total} 段 · {_phase_text()}", f"准备翻译 {total} 段……"
+            time.sleep(3)
+    if _state["error"]:
+        yield "", f"模型加载失败：{_state['error']}"
+        return
+
+    pieces: list[str] = []
+    total_tokens = 0
+    started = time.time()
+    for idx, (src, delim) in enumerate(chunks, 1):
+        prompt = f"把这句话翻译成土家语：{src}"
+        chunk_text = ""
+        n = 0
+        for piece in _stream(prompt, max_tokens=LONG_MAX_TOKENS):
+            chunk_text += piece
+            n += 1
+            if n % 8 == 0:
+                preview = "".join(pieces) + _postprocess_answer(chunk_text)
+                yield (
+                    f"第 {idx}/{total} 段翻译中 · 已完成 {idx - 1} 段 · 本段 {n} token",
+                    preview,
+                )
+        total_tokens += n
+        translated = _postprocess_answer(chunk_text).strip().rstrip(_TRAIL_PUNCT)
+        if pieces and not delim and not pieces[-1].endswith(("\n", " ")):
+            pieces.append(" ")
+        pieces.append(translated)
+        if delim:
+            pieces.append(delim)
+        elapsed = max(time.time() - started, 0.1)
+        yield (
+            f"长文翻译进度 {idx}/{total} 段 · {total_tokens / elapsed:.1f} token/s",
+            "".join(pieces),
+        )
+
+    elapsed = max(time.time() - started, 0.1)
+    yield (
+        f"完成：共 {total} 段，{total_tokens} token，{total_tokens / elapsed:.1f} token/s；"
+        "逐段独立翻译，结果仅供草稿，请人工校对。",
+        "".join(pieces),
+    )
 
 
 def ask(question: str) -> str:
@@ -144,9 +256,13 @@ def ask(question: str) -> str:
     return _postprocess_answer(out)
 
 
-def chat(message, history):
+def chat(message, history, long_mode: bool = False):
     if not message or not message.strip():
         yield "", "请输入内容。"
+        return
+
+    if long_mode:
+        yield from _translate_long_chat(message)
         return
 
     # First click may land while the background warm-up is still running.
@@ -194,6 +310,7 @@ INTRO = """
 约 **1 token/s**。
 
 - 问题短一些、答案就不会等太久（默认最多 160 token）
+- 勾选「长文分段翻译」后，可按标点切分整段/整篇文章并逐段翻译（CPU 较慢，请控制篇幅，结果需人工校对）
 - 首次使用要下载权重并加载，约 2–4 分钟，进度条会显示在下方
 - 想要正常速度需要 GPU；这个空间的用途是「能跑、能看」
 """
@@ -213,10 +330,15 @@ with gr.Blocks(title="土家语大模型 · CPU 演示",
     gr.HTML(nav_html("llm"))
     gr.Markdown(INTRO)
     prompt = gr.Textbox(
-        label="提问",
-        placeholder="例如：土家语里的「谢谢」怎么说？",
+        label="提问 / 待翻译长文",
+        placeholder="例如：土家语里的「谢谢」怎么说？勾选下方「长文分段翻译」后可粘贴整段中文。",
         lines=2,
         elem_id="ipa-input",
+    )
+    long_mode = gr.Checkbox(
+        label="长文分段翻译（中文→土家语，按标点切分）",
+        value=False,
+        info="逐段独立翻译并保留原标点/换行；适合整段文章，CPU 较慢，结果需人工校对。",
     )
     with gr.Accordion("输入键盘（Ye / IPA / 语音）", open=False) as kb_acc:
         gr.HTML(IPA_HTML)
@@ -230,8 +352,8 @@ with gr.Blocks(title="土家语大模型 · CPU 演示",
             "Q4_K_M 量化，上下文 1024。纯 CPU 推理，结果仅供演示，未经人工校对。</div>"
         )
 
-    btn.click(chat, inputs=[prompt], outputs=[status, answer], api_name=False)
-    prompt.submit(chat, inputs=[prompt], outputs=[status, answer], api_name=False)
+    btn.click(chat, inputs=[prompt, long_mode], outputs=[status, answer], api_name=False)
+    prompt.submit(chat, inputs=[prompt, long_mode], outputs=[status, answer], api_name=False)
     # MCP / API 入口：组件不可见，只用来把 ask 暴露成具名端点（api_visibility 默认 public）
     api_btn = gr.Button(visible=False)
     api_out = gr.Markdown(visible=False)
