@@ -409,6 +409,8 @@ CSS = """
 .gradio-container { max-width: 880px !important; margin: 0 auto !important; }
 .note { font-size: 13px; color: #6b6b6b; }
 .speed { font-size: 13px; color: #8a5a00; }
+.warn { font-size: 13px; color: #7a4b00; background: #fff7e6; border-left: 3px solid #e6a23c;
+        padding: 8px 12px; border-radius: 4px; margin: 8px 0; }
 """
 
 INTRO = """
@@ -422,6 +424,15 @@ INTRO = """
 - 勾选「长文分段翻译」后，可按标点切分整段/整篇文章并逐段翻译；方向可选「中文→土家语」或「土家语→汉语」（CPU 较慢，请控制篇幅，结果需人工校对）
 - 首次使用要下载权重并加载，约 2–4 分钟，进度条会显示在下方
 - 想要正常速度需要 GPU；这个空间的用途是「能跑、能看」
+"""
+
+WARNING = """
+<div class="warn">
+<b>使用限制（请先看）：</b>本页是研究预览版，结果仅供草稿和演示，<b>务必人工校对，不要直接用于出版、教学或正式材料</b>。
+模型对短句和高频词相对可靠，对长句、抽象句、低频词容易译错、重复或编造；
+本空间<b>没有接入词典</b>，查词不能保证命中；「长文分段翻译」只是按标点/长度逐段独立翻译，
+用来避免超出上下文，<b>不会提升翻译准确率</b>，也不保留跨句上下文。
+</div>
 """
 
 EXAMPLES = [
@@ -438,6 +449,7 @@ with gr.Blocks(title="土家语大模型 · CPU 演示",
                css=None if _LAUNCH_HAS_CSS else (CSS + IPA_CSS + NAV_CSS)) as demo:
     gr.HTML(nav_html("llm"))
     gr.Markdown(INTRO)
+    gr.HTML(WARNING)
     prompt = gr.Textbox(
         label="提问 / 待翻译长文",
         placeholder="例如：土家语里的「谢谢」怎么说？勾选下方「长文分段翻译」后可粘贴整段中文或土家语。",
@@ -464,7 +476,8 @@ with gr.Blocks(title="土家语大模型 · CPU 演示",
         gr.Examples(EXAMPLES, inputs=prompt)
         gr.Markdown(
             "<div class='note'>模型：<code>TujiaNLP/tujia-llm-8b-v0.10-gguf</code>，"
-            "Q4_K_M 量化，上下文 1024。纯 CPU 推理，结果仅供演示，未经人工校对。</div>"
+            "Q4_K_M 量化，上下文 1024。纯 CPU 推理；长文逐段独立翻译，"
+            "不查词典、不保证语义连贯，结果仅供演示，未经人工校对。</div>"
         )
 
     btn.click(chat, inputs=[prompt, long_mode, long_direction], outputs=[status, answer], api_name=False)
