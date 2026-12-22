@@ -22,6 +22,14 @@ import gradio as gr
 from ipa_kb import IPA_CSS, IPA_HTML, IPA_JS
 from demo_nav import NAV_CSS, nav_html
 from tujia_nlp.normalize import prepare_input
+from lexicon_compare import (
+    LEXICON_PATH,
+    LEXICON_URL,
+    comparison_markdown,
+    load_lexicon,
+    lookup_query_answer,
+    parse_lookup_query,
+)
 
 REPO = os.environ.get("TUJIA_LLM_REPO", "TujiaNLP/tujia-llm-8b-v0.10-gguf")
 GGUF = os.environ.get("TUJIA_LLM_FILE", "tujia-llm-8b-v0.10-Q4_K_M.gguf")
@@ -38,7 +46,10 @@ LONG_MAX_CHARS = int(os.environ.get("TUJIA_LLM_LONG_MAX_CHARS", "3000"))
 # which on 2 vCPU would burn the whole token budget on reasoning.
 PROMPT = "<|im_start|>user\n{q}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
-_state = {"llm": None, "phase": "idle", "error": None, "t0": 0.0}
+_state = {
+    "llm": None, "phase": "idle", "error": None, "t0": 0.0,
+    "lexicon": None, "lexicon_error": None, "lexicon_tried": False,
+}
 _lock = threading.Lock()
 
 
@@ -87,6 +98,55 @@ def _warm():
         ensure_model()
     except Exception:  # noqa: BLE001
         pass
+
+
+def _warm_lexicon():
+    """页面启动时在后台动态下载/加载外部词典，词典本身不放进 Space 仓库。"""
+    _state["lexicon_tried"] = True
+    try:
+        _state["lexicon"] = load_lexicon()
+    except Exception as e:  # noqa: BLE001
+        _state["lexicon_error"] = f"{type(e).__name__}: {e}"
+
+
+def _lookup_answer_if_any(question: str) -> str | None:
+    """短词查词问句附带词典结果；词典未加载/失败或未命中时返回 None，静默忽略。"""
+    parsed = parse_lookup_query(question)
+    if not parsed:
+        return None
+    lex = _state.get("lexicon")
+    if lex is None:
+        return None
+    kind, word = parsed
+    if kind == "zh":
+        return lookup_query_answer(question, lex)
+    word = _prepare_question(word)
+    return lookup_query_answer(f"「{word}」是什么意思？", lex)
+
+
+def _lexicon_comparison(text: str, direction: str) -> str:
+    """返回与模型输出对照的词典查词表；词典未配置或失败时给出说明。"""
+    lex = _state.get("lexicon")
+    if lex is None and not _state.get("lexicon_error"):
+        deadline = time.time() + 20
+        while (not _state.get("lexicon") and not _state.get("lexicon_error")
+               and time.time() < deadline):
+            time.sleep(1)
+        lex = _state.get("lexicon")
+    if _state.get("lexicon_error") and lex is None:
+        return ("### 词典查词对照\n\n词典加载失败："
+                + str(_state["lexicon_error"])[:200])
+    if LEXICON_URL:
+        source = ("tujia.biz 词典 · Gitee 镜像动态加载"
+                  if ("gitee" in LEXICON_URL or "tujia.biz" in LEXICON_URL)
+                  else "动态加载")
+    else:
+        source = "本地词典" if LEXICON_PATH else ""
+    if lex is None:
+        return comparison_markdown(text, direction, None, source)
+    if source:
+        source += f" · {len(lex.by_sense)} 义项 / {len(lex.by_form)} 形式"
+    return comparison_markdown(text, direction, lex, source)
 
 
 def _phase_text() -> str:
@@ -254,7 +314,7 @@ def _extract_content_and_direction(text: str, direction: str) -> tuple[str, str,
 
 
 def _translate_long_chat(text: str, direction: str = "中文 → 土家语"):
-    """长文分段翻译生成器：逐段请求模型并实时返回进度与拼接译文。"""
+    """长文分段处理生成器：逐段请求模型并实时返回进度与拼接结果。"""
     text = text.strip()
     if not text:
         yield "", "请输入内容。"
@@ -267,7 +327,7 @@ def _translate_long_chat(text: str, direction: str = "中文 → 土家语"):
     if len(text) > LONG_MAX_CHARS:
         yield (
             f"长文过长（{len(text)} 字），请控制在 {LONG_MAX_CHARS} 字以内，或分段多次粘贴。",
-            "原始长文超出上限，未开始翻译。",
+            "原始长文超出上限，未开始处理。",
         )
         return
 
@@ -280,19 +340,19 @@ def _translate_long_chat(text: str, direction: str = "中文 → 土家语"):
     prefix_note = "已提取引号内正文 · " if extracted else ""
     if total == 1:
         size_note = (f"输入 {len(text)} 字，未超过单段上限 {chunk_limit}，"
-                     f"按 1 段整体翻译；超过上限会自动分段。")
+                     f"按 1 段整体处理；超过上限会自动分段。")
     else:
         size_note = f"共 {total} 段（每段 ≤{chunk_limit} 字符）。"
     yield (
-        f"分段翻译（{direction}）：{prefix_note}{size_note}"
+        f"分段对照（{direction}）：{prefix_note}{size_note}"
         f"CPU 约 1 token/s，整篇可能需要数分钟到更久，请耐心等待…",
-        f"准备翻译 {total} 段……",
+        f"准备处理 {total} 段……",
     )
 
     if _state["llm"] is None:
         while _state["llm"] is None and not _state["error"]:
-            yield (f"长文分段翻译（{direction}）：共 {total} 段 · {_phase_text()}",
-                   f"准备翻译 {total} 段……")
+            yield (f"长文分段对照（{direction}）：共 {total} 段 · {_phase_text()}",
+                   f"准备处理 {total} 段……")
             time.sleep(3)
     if _state["error"]:
         yield "", f"模型加载失败：{_state['error']}"
@@ -313,7 +373,7 @@ def _translate_long_chat(text: str, direction: str = "中文 → 土家语"):
             if n % 8 == 0:
                 preview = "".join(pieces) + _postprocess_answer(chunk_text)
                 yield (
-                    f"第 {idx}/{total} 段翻译中 · 已完成 {idx - 1} 段 · 本段 {n} token",
+                    f"第 {idx}/{total} 段生成中 · 已完成 {idx - 1} 段 · 本段 {n} token",
                     preview,
                 )
         total_tokens += n
@@ -325,15 +385,19 @@ def _translate_long_chat(text: str, direction: str = "中文 → 土家语"):
             pieces.append(delim)
         elapsed = max(time.time() - started, 0.1)
         yield (
-            f"长文翻译进度 {idx}/{total} 段 · {total_tokens / elapsed:.1f} token/s",
+            f"长文处理进度 {idx}/{total} 段 · {total_tokens / elapsed:.1f} token/s",
             "".join(pieces),
         )
 
     elapsed = max(time.time() - started, 0.1)
+    comparison = _lexicon_comparison(text, direction)
+    final_out = "".join(pieces)
+    if comparison:
+        final_out += "\n\n---\n\n" + comparison + "\n\n" + DICT_FOOTER
     yield (
         f"完成：共 {total} 段，{total_tokens} token，{total_tokens / elapsed:.1f} token/s；"
-        "逐段独立翻译，结果仅供草稿，请人工校对。",
-        "".join(pieces),
+        "逐段独立生成，结果仅供草稿，请人工校对。下方为词典查词对照。",
+        final_out,
     )
 
 
@@ -361,7 +425,15 @@ def ask(question: str) -> str:
         return "模型仍在加载（首次约 2–4 分钟），请稍后重试。"
     q = _prepare_question(question.strip())
     out = "".join(_stream(q)).strip()
-    return _postprocess_answer(out)
+    final = _postprocess_answer(out)
+    dict_answer = _lookup_answer_if_any(question.strip())
+    if dict_answer:
+        return final + "\n\n---\n\n" + dict_answer
+    return final
+
+
+_GENERAL_Q = ("介绍", "是什么", "为什么", "讲讲", "说说", "多少", "告诉我", "解释")
+_TRANSLATE_HINTS = ("翻译", "什么意思", "怎么说", "译成", "转成")
 
 
 def chat(message, history, long_mode: bool = False,
@@ -371,8 +443,22 @@ def chat(message, history, long_mode: bool = False,
         return
 
     if long_mode:
-        yield from _translate_long_chat(message, long_direction)
-        return
+        # 普通问答（如示例“用三句话介绍土家族”）不应当被当成待处理长文。
+        is_general_q = (
+            len(message) < 80
+            and any(k in message for k in _GENERAL_Q)
+            and not any(k in message for k in _TRANSLATE_HINTS)
+        )
+        # 短词查词问句（如“土家语里的「蜂蜜」怎么说？”）走普通对话，而不是长文处理。
+        is_short_lookup = False
+        if len(message) < 80 and any(k in message for k in ("怎么说", "什么意思")):
+            m = _QUOTE_RE.search(message)
+            if m:
+                inner = next((g for g in m.groups() if g is not None) or "", "").strip()
+                is_short_lookup = 0 < len(inner) <= 12
+        if not is_general_q and not is_short_lookup:
+            yield from _translate_long_chat(message, long_direction)
+            return
 
     # First click may land while the background warm-up is still running.
     if _state["llm"] is None:
@@ -399,7 +485,11 @@ def chat(message, history, long_mode: bool = False,
             yield "", out
     rate = n / max(time.time() - started, 0.1)
     final = _postprocess_answer(out)
-    if final != out:
+    dict_answer = _lookup_answer_if_any(message.strip())
+    if dict_answer:
+        final_out = final + "\n\n---\n\n" + dict_answer
+        yield f"完成：{n} token，{rate:.1f} token/s；下方附 tujia.biz 词典查词", final_out
+    elif final != out:
         yield f"完成：{n} token，{rate:.1f} token/s（已用 TujiaNLP 规范化）", final
     else:
         yield f"完成：{n} token，{rate:.1f} token/s", out
@@ -409,8 +499,13 @@ CSS = """
 .gradio-container { max-width: 880px !important; margin: 0 auto !important; }
 .note { font-size: 13px; color: #6b6b6b; }
 .speed { font-size: 13px; color: #8a5a00; }
-.warn { font-size: 13px; color: #7a4b00; background: #fff7e6; border-left: 3px solid #e6a23c;
-        padding: 8px 12px; border-radius: 4px; margin: 8px 0; }
+.warn { font-size: 14px; color: #5f3b00 !important; background: #fff7e6 !important;
+        border-left: 3px solid #e6a23c !important; padding: 10px 14px; border-radius: 4px;
+        margin: 8px 0; line-height: 1.7; }
+.warn, .warn p, .warn li, .warn span, .warn b { color: #5f3b00 !important; }
+.warn p { margin: 4px 0; }
+.warn ul { margin: 6px 0 0 18px; padding: 0; }
+.warn li { margin: 3px 0; }
 """
 
 INTRO = """
@@ -421,24 +516,39 @@ INTRO = """
 约 **1 token/s**。
 
 - 问题短一些、答案就不会等太久（默认最多 160 token）
-- 勾选「长文分段翻译」后，可按标点切分整段/整篇文章并逐段翻译；方向可选「中文→土家语」或「土家语→汉语」（CPU 较慢，请控制篇幅，结果需人工校对）
+- 勾选「长文分段对照」后，可按标点切分整段/整篇文章并逐段生成，附词典查词对照；方向可选「中文→土家语」或「土家语→汉语」（CPU 较慢，请控制篇幅，结果需人工校对）
 - 首次使用要下载权重并加载，约 2–4 分钟，进度条会显示在下方
 - 想要正常速度需要 GPU；这个空间的用途是「能跑、能看」
 """
 
 WARNING = """
-<div class="warn">
-<b>使用限制（请先看）：</b>本页是研究预览版，结果仅供草稿和演示，<b>务必人工校对，不要直接用于出版、教学或正式材料</b>。
-模型对短句和高频词相对可靠，对长句、抽象句、低频词容易译错、重复或编造；
-本空间<b>没有接入词典</b>，查词不能保证命中；「长文分段翻译」只是按标点/长度逐段独立翻译，
-用来避免超出上下文，<b>不会提升翻译准确率</b>，也不保留跨句上下文。
+<div class="warn" style="font-size:14px;color:#5f3b00;background:#fff7e6;border-left:3px solid #e6a23c;padding:10px 14px;border-radius:4px;line-height:1.7;">
+<p style="margin:0 0 4px 0;"><b>使用限制（请先看）</b></p>
+<p style="margin:0;">本页是研究预览版，结果仅供草稿和演示，<b>务必人工校对，不要直接用于出版、教学或正式材料</b>。</p>
+<ul style="margin:4px 0 0 18px;padding:0;">
+<li>模型对短句和高频词相对可靠，对长句、抽象句、低频词容易译错、重复或编造。</li>
+<li>本空间没有完整的语法翻译能力，模型输出与词典查词都只能作为草稿/词级参考。</li>
+<li>本空间不内置词典，词典对照从 tujia.biz 动态加载；<b>未收录词可能被模型编造</b>。</li>
+<li>「长文分段对照」只是按标点/长度逐段独立生成，用来避免超出上下文，<b>不会提升准确率</b>，也不保留跨句上下文。</li>
+</ul>
 </div>
 """
+
+DICTIONARY_SOURCE = """
+**词典来源**
+
+词典查词对照来自 [tujia.biz](https://www.tujia.biz/) 的词典数据，页面启动时通过
+Gitee 镜像（`luggroo/bizic-dictionary`）动态加载，并由 TujiaNLP 的 `lexicon.bizic` 读取；
+词典不随本 Space 存储，结果仅供研究核对。
+"""
+
+DICT_FOOTER = ("词典来源：tujia.biz（Gitee 镜像动态加载，经 TujiaNLP 读取，不随空间存储）；"
+               "仅供研究核对。")
 
 EXAMPLES = [
     "土家语里的「你好」怎么说？",
     "用三句话介绍土家族。",
-    "把「吃饭了吗」翻译成土家语。",
+    "「吃饭了吗」用土家语怎么说？",
 ]
 
 _LAUNCH_HAS_CSS = "css" in inspect.signature(gr.Blocks.launch).parameters
@@ -450,21 +560,23 @@ with gr.Blocks(title="土家语大模型 · CPU 演示",
     gr.HTML(nav_html("llm"))
     gr.Markdown(INTRO)
     gr.HTML(WARNING)
+    with gr.Accordion("词典来源与使用说明", open=False):
+        gr.Markdown(DICTIONARY_SOURCE)
     prompt = gr.Textbox(
-        label="提问 / 待翻译长文",
-        placeholder="例如：土家语里的「谢谢」怎么说？勾选下方「长文分段翻译」后可粘贴整段中文或土家语。",
+        label="提问 / 待处理长文",
+        placeholder="例如：土家语里的「谢谢」怎么说？勾选下方「长文分段对照」后可粘贴整段中文或土家语。",
         lines=2,
         elem_id="ipa-input",
     )
     long_mode = gr.Checkbox(
-        label="长文分段翻译（按标点切分）",
+        label="长文分段对照（按标点切分）",
         value=False,
-        info="逐段独立翻译并保留原标点/换行；适合整段文章，CPU 较慢，结果需人工校对。",
+        info="逐段独立生成并保留原标点/换行，附词典查词对照；适合整段文章，CPU 较慢，结果需人工校对。",
     )
     long_direction = gr.Radio(
         choices=["中文 → 土家语", "土家语 → 汉语"],
         value="中文 → 土家语",
-        label="长文翻译方向",
+        label="长文方向",
         info="土家语长文会按标点/空格/声调边界切分，避免切断音节。",
     )
     with gr.Accordion("输入键盘（Ye / IPA / 语音）", open=False) as kb_acc:
@@ -473,11 +585,12 @@ with gr.Blocks(title="土家语大模型 · CPU 演示",
     status = gr.Markdown("", elem_classes="speed")
     answer = gr.Markdown(label="回答")
     with gr.Accordion("示例与说明", open=False):
-        gr.Examples(EXAMPLES, inputs=prompt)
+        # 点击普通问答示例时同步关闭长文模式，避免被当成待处理长文
+        gr.Examples([[t, False] for t in EXAMPLES], inputs=[prompt, long_mode])
         gr.Markdown(
             "<div class='note'>模型：<code>TujiaNLP/tujia-llm-8b-v0.10-gguf</code>，"
-            "Q4_K_M 量化，上下文 1024。纯 CPU 推理；长文逐段独立翻译，"
-            "不查词典、不保证语义连贯，结果仅供演示，未经人工校对。</div>"
+            "Q4_K_M 量化，上下文 1024。纯 CPU 推理；长文逐段独立生成，"
+            "词典查词仅用于辅助核对，不保证语义连贯，结果仅供演示，未经人工校对。</div>"
         )
 
     btn.click(chat, inputs=[prompt, long_mode, long_direction], outputs=[status, answer], api_name=False)
@@ -492,6 +605,7 @@ with gr.Blocks(title="土家语大模型 · CPU 演示",
 
 # Start downloading/loading in the background as soon as the process is up,
 # so the page is usable immediately and the first click does not start from zero.
+threading.Thread(target=_warm_lexicon, daemon=True).start()
 threading.Thread(target=_warm, daemon=True).start()
 
 if __name__ == "__main__":
